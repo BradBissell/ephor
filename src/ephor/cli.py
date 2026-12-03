@@ -101,6 +101,13 @@ def _build_parser() -> argparse.ArgumentParser:
     start_p.add_argument("ticket", help="Jira key, e.g. DR-8222")
     start_p.add_argument("--title", default="", help="Short summary; becomes the branch slug")
     start_p.add_argument(
+        "--branch",
+        default="",
+        metavar="NAME",
+        help="Exact name for the new branch (e.g. bbissell/MC-123) instead of <TICKET>[-slug]; "
+        "for teams whose branch-naming rule needs a prefix. Overrides --title for the branch",
+    )
+    start_p.add_argument(
         "--provider", default="claude", help="Coding agent to launch (default: claude)"
     )
     start_p.add_argument(
@@ -363,6 +370,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cmd_start(
             args.ticket,
             title=args.title,
+            branch=args.branch,
             provider=args.provider,
             base=args.base,
             prompt=args.prompt,
@@ -1185,6 +1193,7 @@ def _cmd_start(
     provider: str,
     base: str,
     prompt: str,
+    branch: str = "",
     window_name: str = "",
     launch_agent: bool = True,
     dry_run: bool,
@@ -1254,6 +1263,7 @@ def _cmd_start(
     result = launcher.start(
         ticket,
         title=title,
+        branch=branch,
         provider=provider,
         base=base,
         prompt=prompt,

@@ -184,10 +184,31 @@ def branch_exists(root: Path, branch: str) -> bool:
     return code == 0
 
 
+def valid_branch(name: str) -> bool:
+    """Whether ``name`` is a legal local branch name (``git check-ref-format --branch``).
+
+    Used for an explicit ``--branch``, which comes from a caller's own naming
+    rule (``<user-id>/<ticket>``) rather than from :func:`branch_name`, so git
+    gets to say whether it is usable before a worktree is made around it.
+    """
+    if not name or name.startswith("-"):
+        return False
+    code, _, _ = _run(["/usr/bin/env", "git", "check-ref-format", "--branch", name])
+    return code == 0
+
+
 def ensure_worktree(
-    root: Path, ticket: str, *, title: str = "", base: str = "origin/main"
+    root: Path,
+    ticket: str,
+    *,
+    title: str = "",
+    base: str = "origin/main",
+    branch: str = "",
 ) -> tuple[Path | None, str]:
     """Create (or reuse) the worktree for ``ticket``. Returns (path, message).
+
+    ``branch`` overrides the generated name (for a team whose branches must look
+    like ``<user-id>/<ticket>``); ``title`` is then not used for the branch.
 
     Reuse is the common case on a second ``ephor start`` for the same ticket —
     a resumed chunk of work belongs in the tree that already holds its commits,
@@ -206,9 +227,22 @@ def ensure_worktree(
     """
     target = worktree_path(root, ticket)
     if target.is_dir():
-        return target, f"reusing existing worktree {target}"
+        note = ""
+        if branch:
+            code, current, _ = _run(
+                ["/usr/bin/env", "git", "-C", str(target), "rev-parse", "--abbrev-ref", "HEAD"]
+            )
+            if code == 0 and current != branch:
+                note = f" (on {current!r}, not the requested {branch!r})"
+        return target, f"reusing existing worktree {target}{note}"
 
-    branch = branch_name(ticket, title)
+    # An explicit branch is the caller's naming rule and wins over the ticket
+    # key and title; without one, the conventional ``DR-8222[-slug]``.
+    if branch:
+        if not valid_branch(branch):
+            return None, f"{branch!r} is not a valid branch name"
+    else:
+        branch = branch_name(ticket, title)
     fetched = fetch_base(root, base)
     base_sha = _rev(root, base)
     if not base_sha:
@@ -604,6 +638,7 @@ def start(
     mcp_config: str = "",
     flow: str = "",
     settings: Sequence[str] = (),
+    branch: str = "",
 ) -> StartResult:
     """Create the worktree, open the window, launch the agent, record the work.
 
@@ -618,7 +653,9 @@ def start(
     ``flow``, the flow that made it) also goes into the agent's OTel
     resource attributes. ``mcp_config`` and ``settings`` are
     :func:`agent_invocation`'s; a settings file that cannot be used fails the
-    start before any worktree is made.
+    start before any worktree is made. ``branch`` names the new branch
+    explicitly instead of ``<TICKET>[-slug]``; an invalid name fails the start
+    before any worktree is made.
     """
     ticket = normalize_ticket(ticket_raw)
     if ticket is None:
@@ -642,17 +679,21 @@ def start(
         if problem:
             return StartResult(False, problem)
 
+    if branch and not valid_branch(branch):
+        return StartResult(False, f"{branch!r} is not a valid branch name")
+    planned_branch = branch or branch_name(ticket, title)
+
     if dry_run:
         planned = worktree_path(root, ticket)
         what = agent.binary if launch_agent else "a shell"
         return StartResult(
             True,
-            f"would create {planned} on {branch_name(ticket, title)} and run {what}",
+            f"would create {planned} on {planned_branch} and run {what}",
             worktree=str(planned),
-            branch=branch_name(ticket, title),
+            branch=planned_branch,
         )
 
-    target, message = ensure_worktree(root, ticket, title=title, base=base)
+    target, message = ensure_worktree(root, ticket, title=title, base=base, branch=branch)
     if target is None:
         return StartResult(False, message)
     link_env_files(root, target)
@@ -694,7 +735,7 @@ def start(
     work_items.record(
         ticket,
         repo=root.name,
-        branch=context.branch or branch_name(ticket, title),
+        branch=context.branch or planned_branch,
         worktree=str(target),
         confirmed=True,
     )
@@ -712,7 +753,7 @@ def start(
         True,
         f"{message}; {window_message}",
         worktree=str(target),
-        branch=context.branch or branch_name(ticket, title),
+        branch=context.branch or planned_branch,
         window=window,
         pane=pane,
     )

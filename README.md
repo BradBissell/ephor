@@ -389,7 +389,11 @@ tmux new-window -d -n attention 'watch -c -n 1800 ephor attention'
 
    `--no-agent` leaves the window on a plain shell, `--name` overrides the
    window label, `--prompt` hands the agent an opening instruction, and
-   `--base` picks a different starting ref. An existing branch is *adopted*,
+   `--base` picks a different starting ref. `--branch bbissell/MC-123` names
+   the branch exactly (instead of `MC-123[-slug]`) for a team whose
+   branch-naming rule needs a `<user-id>/` prefix; it overrides `--title`,
+   and git must accept the name. The worktree directory stays keyed by the
+   ticket. An existing branch is *adopted*,
    never reset — an abandoned attempt may hold commits that were never
    pushed. `EPHOR_ENV_LINKS=applications/api/.env,applications/ui/.env`
    covers a monorepo that keeps its env files next to the apps that read
