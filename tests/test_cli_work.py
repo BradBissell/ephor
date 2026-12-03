@@ -155,3 +155,32 @@ def test_start_sandbox_and_settings_merge_and_refuse_a_missing_file(
     assert "ignored for provider 'codex'" in capsys.readouterr().err
     assert seen["settings"] == []
     assert main(["start", "DR-1", "--no-agent", "--sandbox"]) == 2
+
+
+def test_start_branch_flag_reaches_the_launcher(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_start(*a: object, **k: object) -> launcher.StartResult:
+        seen.update(k)
+        return launcher.StartResult(True, "created", worktree="/w", branch="bbissell/MC-1")
+
+    monkeypatch.setattr(launcher, "start", fake_start)
+    assert main(["start", "MC-1", "--branch", "bbissell/MC-1"]) == 0
+    assert seen["branch"] == "bbissell/MC-1"
+    assert "bbissell/MC-1" in capsys.readouterr().out
+
+
+def test_start_without_branch_flag_keeps_the_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_start(*a: object, **k: object) -> launcher.StartResult:
+        seen.update(k)
+        return launcher.StartResult(True, "created", worktree="/w", branch="DR-1")
+
+    monkeypatch.setattr(launcher, "start", fake_start)
+    assert main(["start", "DR-1"]) == 0
+    assert seen["branch"] == ""

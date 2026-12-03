@@ -282,7 +282,9 @@ def test_start_passes_extra_env_to_the_window_but_keeps_its_own_keys(
         gitinfo, "context", lambda cwd, use_cache=True: gitinfo.GitContext(branch="DR-9-x")
     )
     monkeypatch.setattr(
-        launcher, "ensure_worktree", lambda root, ticket, title="", base="": (tree, "made")
+        launcher,
+        "ensure_worktree",
+        lambda root, ticket, title="", base="", branch="": (tree, "made"),
     )
     monkeypatch.setattr(launcher, "open_window", fake_window)
     result = launcher.start(
@@ -955,3 +957,77 @@ def test_env_drop_must_be_variable_names() -> None:
 
     config = board.parse({"flows": {"env_drop": ["OK", "not ok"]}})
     assert any("env_drop must be a list" in e for e in config.flow_errors)
+
+
+def test_valid_branch_accepts_a_prefixed_name_and_rejects_junk() -> None:
+    assert launcher.valid_branch("bbissell/MC-123")
+    assert launcher.valid_branch("DR-1-add-thing")
+    for bad in ("", "-rf", "has space", "a..b", "ends/", "trailing.lock", "bad~name"):
+        assert not launcher.valid_branch(bad), bad
+
+
+def test_ensure_worktree_uses_an_explicit_branch_over_ticket_and_title(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    target, message = launcher.ensure_worktree(
+        repo, "MC-123", title="ignored title", base="main", branch="bbissell/MC-123"
+    )
+    assert target is not None
+    assert "bbissell/MC-123" in message
+    assert launcher.branch_exists(repo, "bbissell/MC-123")
+    assert not launcher.branch_exists(repo, "MC-123")
+    assert not launcher.branch_exists(repo, "MC-123-ignored-title")
+    # The worktree directory stays keyed by the ticket, whatever the branch is.
+    assert target == launcher.worktree_path(repo, "MC-123")
+
+
+def test_ensure_worktree_refuses_an_invalid_explicit_branch(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    target, message = launcher.ensure_worktree(repo, "MC-1", base="main", branch="bad name")
+    assert target is None
+    assert "not a valid branch name" in message
+    assert not launcher.worktree_path(repo, "MC-1").exists()
+
+
+def test_ensure_worktree_adopts_an_existing_explicit_branch(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    subprocess.run(
+        ["git", "-C", str(repo), "branch", "bbissell/MC-5"],
+        check=True,
+        capture_output=True,
+        env={"PATH": "/usr/bin:/bin"},
+    )
+    target, message = launcher.ensure_worktree(repo, "MC-5", base="main", branch="bbissell/MC-5")
+    assert target is not None
+    assert "existing branch bbissell/MC-5" in message
+
+
+def test_ensure_worktree_reuse_notes_a_different_branch(tmp_path: Path) -> None:
+    """Reusing a tree that is on another branch is allowed, but it must say so."""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    first, _ = launcher.ensure_worktree(repo, "MC-7", base="main")  # bare-key branch
+    assert first is not None
+    again, message = launcher.ensure_worktree(repo, "MC-7", base="main", branch="bbissell/MC-7")
+    assert again == first
+    assert "reusing" in message
+    assert "not the requested 'bbissell/MC-7'" in message
+
+
+def test_start_dry_run_reports_the_explicit_branch(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    result = launcher.start("MC-9", cwd=repo, dry_run=True, branch="bbissell/MC-9")
+    assert result.ok
+    assert result.branch == "bbissell/MC-9"
+    assert "bbissell/MC-9" in result.message
+
+
+def test_start_refuses_an_invalid_branch_before_touching_anything(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    result = launcher.start("MC-9", cwd=repo, dry_run=True, branch="-bad")
+    assert result.ok is False
+    assert "not a valid branch name" in result.message
