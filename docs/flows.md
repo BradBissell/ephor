@@ -11,6 +11,7 @@ Both are opt-in. Nothing on this page does anything until
 - [How it works](#how-it-works)
 - [Setup](#setup)
 - [board.toml reference](#boardtoml-reference)
+- [Linear and other trackers over MCP](#linear-and-other-trackers-over-mcp)
 - [Triggers](#triggers)
 - [What a flow is given](#what-a-flow-is-given)
 - [Runs, approval and guards](#runs-approval-and-guards)
@@ -262,6 +263,53 @@ dropped, the tick's note says so, and `ephor flows check` runs every rule's
 with your own token, so ephor can't tell your move from an agent's. An
 automatic agent launch triggered by an agent's own move is how one ticket
 becomes six sessions.
+
+## Linear and other trackers over MCP
+
+The board reads Jira by default. `[board] tracker = "linear"` reads Linear
+instead, through an **MCP server** (a JSON-RPC endpoint over HTTPS) that you
+point ephor at. ephor makes plain HTTP requests to that server and parses the
+answers; there is no model in the loop, and nothing is written to Linear.
+
+```toml
+[board]
+tracker = "linear"
+teams = ["Platform"]      # optional; all your teams when omitted
+done_days = 7             # how long a finished ticket stays on the board
+columns = ["Todo", "In Progress", "In Review", "Done"]
+
+[mcp]
+url = "https://mcp.example.com/mcp"
+```
+
+See [`docs/examples/board-linear.toml`](examples/board-linear.toml) for every
+key.
+
+**Signing in.** `ephor mcp login` finds the server's authorization server
+from its OAuth metadata, registers ephor as a public client when the server
+allows it, and opens your browser for the sign-in (authorization code with
+PKCE). Tokens are kept in `~/.config/ephor/mcp/`, mode 0600, and refreshed
+automatically. `ephor mcp status` says whether it works and `ephor mcp
+logout` forgets the tokens. The sign-in redirects to
+`http://localhost:<redirect_port>/callback`, so that address has to be
+allowed for the client on the server side.
+
+**What it reads.** Your assigned issues, using the server's `list_issues`,
+`get_issue` and `get_user` tools. Linear's status types map onto the same
+three categories Jira uses (`new`, `indeterminate`, `done`), so lanes, ageing
+and "done" behave the same way. Columns match Linear's status *names*.
+
+**What differs from Jira.**
+
+- `[board] projects` and `jql` are Jira-only; Linear boards use `teams`.
+- A flow's `jql` condition is Jira-only and is an error on a Linear board.
+  `on_enter`, `on_exit`, `from` and `on_pr` work as before.
+- "How long in this status" is an estimate from the ticket's start, finish or
+  last-update time, because Linear does not say when a status began.
+- If the server cannot be reached, or sends something unexpected, the tick
+  treats the board as unknown and changes nothing, exactly as with Jira. The
+  failure is shown in `ephor flows check`, with `ephor mcp login` as the fix
+  when the sign-in has lapsed.
 
 ## Triggers
 

@@ -1,0 +1,35 @@
+# ~/.config/ephor/board.toml — a board read from Linear through an MCP server.
+#
+# Full reference: docs/flows.md ("Linear and other trackers over MCP").
+# Sign in once with `ephor mcp login`, then check with `ephor flows check`.
+# ephor only reads; nothing here writes to Linear.
+
+[board]
+tracker = "linear"
+# Team names to look in. Leave it out for every team you can see. A name that
+# matches no team is not an error on the server side, it just finds nothing.
+teams = ["Platform"]
+# How many days a finished ticket stays on the board.
+done_days = 7
+# Columns match Linear status names, exactly as Jira's do.
+columns = [
+  "Todo",
+  { name = "In Progress", statuses = ["In Progress"], wip = 3, warn_after = "3d" },
+  { name = "Review", statuses = ["In Review"], warn_after = "36h" },
+  "Done",
+]
+
+# The MCP server Linear is reached through. Only `url` is required.
+[mcp]
+url = "https://mcp.example.com/mcp"
+# Some gateways namespace tools as "<connector>__<tool>". ephor calls
+# list_issues, get_issue and get_user with this prefix in front.
+tool_prefix = ""
+# The OAuth redirect is http://localhost:<redirect_port>/callback. The server
+# (or your identity provider) must allow that exact address for the client.
+redirect_port = 8765
+# A client id you already have. Leave it out and `ephor mcp login` registers one
+# (the server must support dynamic client registration).
+# client_id = ""
+# client_name = "ephor"
+# scopes = ["openid", "offline_access"]

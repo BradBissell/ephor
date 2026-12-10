@@ -28,11 +28,23 @@ from typing import Any, Protocol
 
 from ephor import jira_api
 from ephor.jira_api import Issue, RequestError
+from ephor.mcp_oauth import McpSettings
 
-__all__ = ["NAMES", "Issue", "JiraTracker", "RequestError", "Tracker", "active", "by_name"]
+__all__ = [
+    "NAMES",
+    "Issue",
+    "JiraTracker",
+    "RequestError",
+    "Tracker",
+    "active",
+    "build",
+    "by_name",
+    "configure",
+    "reset",
+]
 
 # The values ``[board] tracker`` accepts.
-NAMES: tuple[str, ...] = ("jira",)
+NAMES: tuple[str, ...] = ("jira", "linear")
 DEFAULT = "jira"
 
 
@@ -121,17 +133,52 @@ class JiraTracker:
         return jira_api.done_statuses()
 
 
-_TRACKERS: dict[str, Tracker] = {"jira": JiraTracker()}
+_JIRA = JiraTracker()
+_selected: Tracker | None = None
+
+
+def build(name: str, mcp: McpSettings | None = None) -> Tracker:
+    """The tracker called ``name`` (one of :data:`NAMES`)."""
+    if name == "jira":
+        return _JIRA
+    if name == "linear":
+        from ephor.linear_tracker import LinearTracker
+
+        return LinearTracker(mcp or McpSettings())
+    raise ValueError(f"unknown tracker {name!r}; expected one of {', '.join(NAMES)}")
 
 
 def by_name(name: str) -> Tracker:
-    """The tracker called ``name`` (one of :data:`NAMES`)."""
-    try:
-        return _TRACKERS[name]
-    except KeyError:
-        raise ValueError(f"unknown tracker {name!r}; expected one of {', '.join(NAMES)}") from None
+    return build(name)
+
+
+def configure(config: Any) -> None:
+    """Select the board's tracker from a loaded :class:`ephor.board.BoardConfig`.
+
+    Called by :func:`ephor.board.load`, the one place ``board.toml`` is read,
+    so every process that reads the board also knows which tracker it names.
+    ``None`` (no board file) selects Jira.
+    """
+    global _selected
+    if config is None:
+        _selected = _JIRA
+        return
+    _selected = build(config.board.tracker, config.mcp)
+
+
+def reset() -> None:
+    """Forget the selection (tests)."""
+    global _selected
+    _selected = None
 
 
 def active() -> Tracker:
-    """The tracker the board uses. Jira until ``[board] tracker`` selects another."""
-    return by_name(DEFAULT)
+    """The tracker ``[board] tracker`` names; Jira when there is no board file."""
+    if _selected is None:
+        from ephor import board
+
+        board.load()  # selects the tracker as a side effect
+        if _selected is None:
+            configure(None)
+    assert _selected is not None
+    return _selected

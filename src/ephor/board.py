@@ -52,8 +52,10 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from ephor import gitinfo
+from ephor import tracker as tracker_module
 from ephor.config import config_dir, ticket_projects
 from ephor.launcher import valid_tmux_session
+from ephor.mcp_oauth import McpSettings
 from ephor.providers import PROVIDERS
 from ephor.tracker import DEFAULT as DEFAULT_TRACKER
 from ephor.tracker import NAMES as TRACKER_NAMES
@@ -69,6 +71,7 @@ OTHER_LANE = "Other"
 # lane, but it shares the fold/grouping namespace, so no column may take it.
 UNTICKETED_LANE = "Unticketed"
 
+DEFAULT_DONE_DAYS = 7
 DEFAULT_JQL = "assignee = currentUser() AND (statusCategory != Done OR updated >= -7d)"
 DEFAULT_COLUMNS: tuple[str, ...] = ("To Do", "In Progress", "Done")
 
@@ -149,12 +152,24 @@ class BoardSettings:
     jql: str = DEFAULT_JQL
     # Which ticket tracker the board reads (see ``ephor.tracker.NAMES``).
     tracker: str = DEFAULT_TRACKER
+    # Linear boards: team names to look in (all when empty), and how many days
+    # a finished ticket stays on the board. Jira boards use projects and jql.
+    teams: tuple[str, ...] = ()
+    done_days: int = DEFAULT_DONE_DAYS
     columns: tuple[Column, ...] = tuple(Column(n, (n.lower(),)) for n in DEFAULT_COLUMNS)
     # The opening prompt of a session started from a ticket row (``N``).
     # "" keeps the old behaviour: ``ephor start``'s fresh worktree and a bare
     # agent. A column's own start_prompt wins for its tickets. ``ephor
     # start`` never reads it: scripts call it and pass their own --prompt.
     start_prompt: str = ""
+
+    def search_query(self) -> str:
+        """The board's search, in the language of its tracker."""
+        if self.tracker == "linear":
+            from ephor.linear_tracker import encode_query
+
+            return encode_query(self.teams, self.done_days)
+        return self.search_jql()
 
     def search_jql(self) -> str:
         """The board's JQL, scoped to its projects.
@@ -427,6 +442,8 @@ class BoardConfig:
     repos: Mapping[str, str] = field(default_factory=dict)
     flows: FlowSettings = field(default_factory=FlowSettings)
     rules: tuple[FlowRule, ...] = ()
+    # The MCP server a non-Jira tracker is read through (``[mcp]``).
+    mcp: McpSettings = field(default_factory=McpSettings)
     # Problems in [board] (lanes cannot render) and everywhere else (nothing
     # dispatches). Human-readable, one per problem, each naming where it is.
     board_errors: tuple[str, ...] = ()
@@ -565,6 +582,13 @@ def load(path: Path | None = None) -> BoardConfig | None:
     who has not opted in — and is not an error. A file that exists but does
     not parse is a config whose every part is in error.
     """
+    config = _load(path)
+    if path is None:
+        tracker_module.configure(config)
+    return config
+
+
+def _load(path: Path | None) -> BoardConfig | None:
     target = path or board_path()
     try:
         raw = target.read_bytes()
@@ -585,13 +609,24 @@ def parse(data: Mapping[str, Any], *, path: Path | None = None) -> BoardConfig:
     flow_errors: list[str] = []
 
     for key in data:
-        if key not in {"board", "repos", "flows", "flow"}:
+        if key not in {"board", "repos", "flows", "flow", "mcp"}:
             flow_errors.append(f"unknown top-level key {key!r}")
 
     board = _parse_board(data.get("board", {}), board_errors)
     repos = _parse_repos(data.get("repos", {}), flow_errors)
     flows = _parse_flow_settings(data.get("flows", {}), flow_errors)
     rules = _parse_rules(data.get("flow", []), flow_errors)
+    mcp = _parse_mcp(data.get("mcp", {}), board_errors if board.tracker != "jira" else flow_errors)
+    if board.tracker != "jira":
+        if not mcp.configured:
+            board_errors.append(
+                f"[board] tracker = {board.tracker!r} needs [mcp] url (an https:// URL)"
+            )
+        flow_errors.extend(
+            f"[[flow]] {rule.name}: jql conditions are Jira-only (tracker = {board.tracker!r})"
+            for rule in rules
+            if rule.jql
+        )
     warnings = status_warnings(board, rules) if not board_errors else []
     warnings.extend(mcp_warnings(flows, rules))
     warnings.extend(settings_warnings(flows, rules))
@@ -602,6 +637,7 @@ def parse(data: Mapping[str, Any], *, path: Path | None = None) -> BoardConfig:
         repos=repos,
         flows=flows,
         rules=rules,
+        mcp=mcp,
         board_errors=tuple(board_errors),
         flow_errors=tuple(flow_errors),
         warnings=tuple(warnings),
@@ -644,7 +680,15 @@ def _parse_board(raw: object, errors: list[str]) -> BoardSettings:
         errors.append("[board] must be a table")
         return BoardSettings()
     for key in raw:
-        if key not in {"projects", "jql", "columns", "start_prompt", "tracker"}:
+        if key not in {
+            "projects",
+            "jql",
+            "columns",
+            "start_prompt",
+            "tracker",
+            "teams",
+            "done_days",
+        }:
             errors.append(f"[board]: unknown key {key!r}")
 
     tracker_name = raw.get("tracker", DEFAULT_TRACKER)
@@ -653,6 +697,13 @@ def _parse_board(raw: object, errors: list[str]) -> BoardSettings:
             f"[board] tracker must be one of {', '.join(TRACKER_NAMES)}, got {tracker_name!r}"
         )
         tracker_name = DEFAULT_TRACKER
+
+    if tracker_name != "jira":
+        return _parse_board_other(raw, tracker_name, errors)
+
+    for key in ("teams", "done_days"):
+        if key in raw:
+            errors.append(f'[board] {key} is for Linear boards (tracker = "linear")')
 
     projects: tuple[str, ...]
     if "projects" in raw:
@@ -685,6 +736,69 @@ def _parse_board(raw: object, errors: list[str]) -> BoardSettings:
     return BoardSettings(
         projects=projects, jql=jql, tracker=tracker_name, columns=columns, start_prompt=start_prompt
     )
+
+
+def _parse_board_other(
+    raw: Mapping[str, Any], tracker_name: str, errors: list[str]
+) -> BoardSettings:
+    """``[board]`` for a tracker that is not Jira: teams instead of projects, no JQL."""
+    for key in ("projects", "jql"):
+        if key in raw:
+            errors.append(f"[board] {key} is Jira-only (tracker = {tracker_name!r}); use teams")
+    teams_raw = raw.get("teams", [])
+    if not isinstance(teams_raw, list) or not all(isinstance(t, str) for t in teams_raw):
+        errors.append("[board] teams must be a list of team names")
+        teams: tuple[str, ...] = ()
+    else:
+        teams = tuple(dict.fromkeys(t.strip() for t in teams_raw if t.strip()))
+    days = raw.get("done_days", DEFAULT_DONE_DAYS)
+    if isinstance(days, bool) or not isinstance(days, int) or days < 0:
+        errors.append("[board] done_days must be a whole number of days, 0 or more")
+        days = DEFAULT_DONE_DAYS
+    columns = _parse_columns(raw.get("columns", list(DEFAULT_COLUMNS)), errors)
+    start_prompt = _parse_start_prompt(raw, "[board]", errors)
+    return BoardSettings(
+        tracker=tracker_name,
+        teams=teams,
+        done_days=days,
+        columns=columns,
+        start_prompt=start_prompt,
+    )
+
+
+def _parse_mcp(raw: object, errors: list[str]) -> McpSettings:
+    """``[mcp]``: the server a non-Jira tracker is read through."""
+    if not isinstance(raw, dict):
+        errors.append("[mcp] must be a table")
+        return McpSettings()
+    known = {"url", "tool_prefix", "client_name", "client_id", "redirect_port", "scopes"}
+    for key in raw:
+        if key not in known:
+            errors.append(f"[mcp]: unknown key {key!r}")
+    values: dict[str, Any] = {}
+    for key in ("url", "tool_prefix", "client_name", "client_id"):
+        if key in raw:
+            if isinstance(raw[key], str):
+                values[key] = raw[key].strip()
+            else:
+                errors.append(f"[mcp] {key} must be a string")
+    url = values.get("url", "")
+    if url and not url.lower().startswith("https://"):
+        errors.append("[mcp] url must be an https:// URL")
+        values["url"] = ""
+    if "redirect_port" in raw:
+        port = raw["redirect_port"]
+        if isinstance(port, bool) or not isinstance(port, int) or not 1024 <= port <= 65535:
+            errors.append("[mcp] redirect_port must be a port number from 1024 to 65535")
+        else:
+            values["redirect_port"] = port
+    if "scopes" in raw:
+        scopes = raw["scopes"]
+        if isinstance(scopes, list) and all(isinstance(x, str) and x for x in scopes):
+            values["scopes"] = tuple(scopes)
+        else:
+            errors.append("[mcp] scopes must be a list of strings")
+    return McpSettings(**values)
 
 
 def _parse_start_prompt(entry: Mapping[str, Any], where: str, errors: list[str]) -> str:

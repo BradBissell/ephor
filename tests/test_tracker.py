@@ -8,7 +8,7 @@ from ephor import jira_api, tracker
 
 
 def test_active_tracker_is_jira_and_listed() -> None:
-    assert tracker.NAMES == ("jira",)
+    assert tracker.NAMES == ("jira", "linear")
     assert tracker.active().name == "jira"
     assert tracker.by_name("jira") is tracker.active()
 

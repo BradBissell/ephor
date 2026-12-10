@@ -583,17 +583,17 @@ Search = Callable[..., list[Issue] | None]
 
 def board_scope(board: BoardSettings) -> str:
     """A short fingerprint of what the board search asks for (projects plus JQL)."""
-    return hashlib.sha256(board.search_jql().encode()).hexdigest()[:12]
+    return hashlib.sha256(board.search_query().encode()).hexdigest()[:12]
 
 
 def fetch(
     board: BoardSettings, *, search: Search | None = None, flagged_field: str = ""
 ) -> list[Issue] | None:
     """Every ticket on the board, or None when the search failed. Blocking."""
-    if not board.projects:
+    if board.tracker == "jira" and not board.projects:
         return None
     run = search or tracker.active().search
-    return run(board.search_jql(), search_fields(flagged_field))
+    return run(board.search_query(), search_fields(flagged_field))
 
 
 def advance(

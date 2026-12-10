@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -872,3 +873,66 @@ def test_tracker_defaults_to_jira_and_rejects_unknown_names() -> None:
     assert config.board.tracker == "jira" and not config.errors
     bad = board.parse({"board": {"projects": ["DR"], "tracker": "carrier-pigeon"}})
     assert any("tracker must be one of" in e for e in bad.errors)
+
+
+LINEAR = {
+    "board": {"tracker": "linear", "teams": ["Platform"], "done_days": 3},
+    "mcp": {"url": "https://mcp.example.com/mcp", "tool_prefix": "trk__", "redirect_port": 48123},
+}
+
+
+def test_linear_board_needs_teams_not_projects() -> None:
+    config = board.parse(LINEAR)
+    assert not config.errors, config.errors
+    assert config.board.tracker == "linear" and config.board.teams == ("Platform",)
+    assert config.board.done_days == 3
+    assert config.mcp.url == "https://mcp.example.com/mcp" and config.mcp.redirect_port == 48123
+    assert json.loads(config.board.search_query()) == {"done_days": 3, "teams": ["Platform"]}
+
+
+def test_linear_board_without_teams_covers_every_team() -> None:
+    config = board.parse({**LINEAR, "board": {"tracker": "linear"}})
+    assert not config.errors and json.loads(config.board.search_query())["teams"] == []
+
+
+def test_linear_board_rejects_jira_only_keys_and_a_missing_server() -> None:
+    bad = board.parse({"board": {"tracker": "linear", "projects": ["DR"], "jql": "x"}})
+    text = " ".join(bad.errors)
+    assert (
+        "projects is Jira-only" in text and "jql is Jira-only" in text and "needs [mcp] url" in text
+    )
+    assert not bad.lanes_ok
+
+
+def test_jira_board_rejects_linear_only_keys() -> None:
+    bad = board.parse({"board": {"projects": ["DR"], "teams": ["x"]}})
+    assert any("teams is for Linear" in e for e in bad.errors)
+
+
+def test_mcp_table_is_validated() -> None:
+    bad = board.parse(
+        {"board": {"tracker": "linear"}, "mcp": {"url": "http://x", "redirect_port": 80, "oops": 1}}
+    )
+    text = " ".join(bad.errors)
+    assert "https://" in text and "redirect_port" in text and "unknown key 'oops'" in text
+
+
+def test_flow_jql_conditions_are_rejected_on_a_linear_board() -> None:
+    rules = [{"name": "r", "on_enter": "Review", "start": "/x {ticket}", "jql": "labels = a"}]
+    config = board.parse({**LINEAR, "flow": rules})
+    assert any("Jira-only" in e for e in config.flow_errors)
+
+
+def test_loading_the_board_selects_its_tracker(tmp_path) -> None:
+    from ephor import tracker
+
+    path = tmp_path / "board.toml"
+    path.write_text('[board]\ntracker = "linear"\n[mcp]\nurl = "https://mcp.example.com/mcp"\n')
+    monkey_path = board.board_path()
+    monkey_path.parent.mkdir(parents=True, exist_ok=True)
+    monkey_path.write_text(path.read_text())
+    assert board.load() is not None
+    assert tracker.active().name == "linear"
+    tracker.reset()
+    monkey_path.unlink()
+    assert tracker.active().name == "jira"

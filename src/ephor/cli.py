@@ -228,6 +228,19 @@ def _build_parser() -> argparse.ArgumentParser:
         "--pr", type=int, default=0, help="The PR it applies to (default: the ticket's PRs)"
     )
 
+    mcp_p = subparsers.add_parser(
+        "mcp",
+        help="Sign in to the MCP server a non-Jira tracker is read through ([mcp] in board.toml)",
+    )
+    mcp_sub = mcp_p.add_subparsers(dest="mcp_command", required=True)
+    mcp_sub.add_parser(
+        "login", help="Sign in (opens a browser; registers ephor as a client if needed)"
+    )
+    mcp_sub.add_parser(
+        "status", help="Show whether ephor is signed in, and whether the server answers"
+    )
+    mcp_sub.add_parser("logout", help="Forget the stored tokens")
+
     title_p = subparsers.add_parser(
         "title",
         help="Set the dashboard title of the session this runs in (for agent slash commands)",
@@ -337,6 +350,42 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _cmd_mcp(action: str) -> int:
+    """``ephor mcp login | status | logout`` for the board's ``[mcp]`` server."""
+    from ephor import board, mcp_oauth, tracker
+
+    config = board.load()
+    if config is None or not config.mcp.configured:
+        print("mcp: no [mcp] url in board.toml — nothing to sign in to", file=sys.stderr)
+        return 1
+    settings = config.mcp
+    if action == "logout":
+        print("mcp: signed out" if mcp_oauth.logout(settings) else "mcp: was not signed in")
+        return 0
+    if action == "login":
+        try:
+            mcp_oauth.login(settings)
+        except mcp_oauth.OAuthError as exc:
+            print(f"mcp: login failed — {exc}", file=sys.stderr)
+            return 1
+        print("mcp: signed in")
+        action = "status"
+    # status
+    if not mcp_oauth.logged_in(settings):
+        print("mcp: not signed in — run `ephor mcp login`")
+        return 1
+    active = tracker.active()
+    account = active.myself()
+    if account is None:
+        failure = active.last_error()
+        print(
+            f"mcp: signed in, but the server did not answer ({failure.summary if failure else 'unknown'})"
+        )
+        return 1
+    print(f"mcp: ok — {active.name}, account {account}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -432,6 +481,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         from ephor.flows import cli as flows_cli
 
         return flows_cli.run(args, parser)
+    if args.command == "mcp":
+        return _cmd_mcp(args.mcp_command)
     if args.command == "speech":
         sub = getattr(args, "speech_command", None)
         if sub == "install":

@@ -570,7 +570,7 @@ def cmd_check() -> int:
             print("  [board] is invalid: the default lanes are drawn and no flow dispatches")
     else:
         print(f"  ok: {len(config.board.columns)} column(s), {len(config.rules)} flow(s)")
-        print(f"  search: {config.board.search_jql()}")
+        print(f"  search: {config.board.search_query()}")
         for rule in config.rules:
             what = f"start={rule.start!r}" if rule.start else f"command={rule.command!r}"
             extra = "".join(
@@ -595,27 +595,32 @@ def cmd_check() -> int:
     # Before the Jira probe, which can end the check early.
     if runs.is_paused():
         print("flows: PAUSED — `ephor flows resume` to dispatch again")
+    name = tracker.active().name
     missing = tracker.active().missing_credentials()
     if missing:
-        print(f"jira: not configured — missing {missing}")
+        print(f"{name}: not configured — missing {missing}")
         return 1
     account = tracker.active().myself()
     if account is None:
-        print("jira: /myself did not answer — check the URL and token")
+        print(
+            f"{name}: /myself did not answer — check the URL and token"
+            if name == "jira"
+            else f"{name}: could not read who you are — run `ephor mcp login`"
+        )
         return 1
-    print(f"jira: ok — accountId {account}")
-    if config.lanes_ok and config.board.projects:
+    print(f"{name}: ok — accountId {account}")
+    if config.lanes_ok and (config.board.projects or config.board.tracker != "jira"):
         # The board's own search, one result: a JQL Jira rejects (a field the
         # site does not have) otherwise only shows up as a tick that fails.
         found = tracker.active().search(
-            config.board.search_jql(), ("status",), page_size=1, max_pages=1
+            config.board.search_query(), ("status",), page_size=1, max_pages=1
         )
         if found is None:
             failure = tracker.active().last_error()
             why = f" ({failure.summary})" if failure is not None else ""
-            print(f"jira: the board search failed{why} — check [board] jql and projects")
+            print(f"{name}: the board search failed{why} — check [board] jql and projects")
             return 1
-        print("jira: board search ok")
+        print(f"{name}: board search ok")
         for rule in config.rules:
             if not rule.jql:
                 continue
@@ -624,10 +629,10 @@ def cmd_check() -> int:
             if tracker.active().search(query, ("status",), page_size=1, max_pages=1) is None:
                 failure = tracker.active().last_error()
                 why = f" ({failure.summary})" if failure is not None else ""
-                print(f"jira: flow {rule.name}: its jql was rejected{why}")
+                print(f"{name}: flow {rule.name}: its jql was rejected{why}")
                 status = 1
             else:
-                print(f"jira: flow {rule.name}: jql ok")
+                print(f"{name}: flow {rule.name}: jql ok")
     return status
 
 
