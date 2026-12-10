@@ -7,11 +7,20 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from ephor import mcp_client
+from ephor import linear_tracker, mcp_client
 from ephor.linear_tracker import LinearTracker, encode_query, parse_issue
 from ephor.mcp_oauth import McpSettings
 
 NOW = datetime.now(UTC)
+
+
+@pytest.fixture(autouse=True)
+def _forget_learned_urls():
+    linear_tracker._URLS.clear()
+    linear_tracker._BASES.clear()
+    yield
+    linear_tracker._URLS.clear()
+    linear_tracker._BASES.clear()
 
 
 def _issue(key="ENG-1", status="In Review", kind="started", **extra):
@@ -178,3 +187,65 @@ def test_configuration_messages_name_what_to_do() -> None:
         in LinearTracker(McpSettings(url="https://m.example.com/mcp")).missing_credentials()
     )
     assert not LinearTracker(McpSettings(url="https://m.example.com/mcp")).is_configured()
+
+
+SETTINGS = McpSettings(url="https://mcp.example.com/mcp")
+
+
+def test_links_survive_a_new_tracker_object(monkeypatch) -> None:
+    # board.load() builds a fresh tracker each time the config is read.
+    first, _ = _tracker(monkeypatch, [{"issues": [_issue("A-1")], "hasNextPage": False}])
+    first.search(encode_query((), 7), ())
+    again = LinearTracker(SETTINGS)
+    assert again.browse_url("A-1") == "https://tracker.example.com/acme/issue/A-1"
+
+
+def test_a_ticket_never_fetched_is_linked_from_the_workspace_url(monkeypatch) -> None:
+    t, _ = _tracker(monkeypatch, [{"issues": [_issue("A-1")], "hasNextPage": False}])
+    t.search(encode_query((), 7), ())
+    assert t.browse_url("B-77") == "https://tracker.example.com/acme/issue/B-77"
+    assert t.browse_url("") == ""
+
+
+def test_the_workspace_url_is_remembered_across_processes(monkeypatch) -> None:
+    t, _ = _tracker(monkeypatch, [{"issues": [_issue("A-1")], "hasNextPage": False}])
+    t.search(encode_query((), 7), ())
+    path = t._base_path()
+    assert path.exists() and (path.stat().st_mode & 0o777) == 0o600
+    # A new process knows nothing in memory, only what the last run wrote.
+    linear_tracker._URLS.clear()
+    linear_tracker._BASES.clear()
+    assert LinearTracker(SETTINGS).browse_url("A-5") == "https://tracker.example.com/acme/issue/A-5"
+
+
+def test_no_link_is_invented_before_anything_has_been_seen() -> None:
+    assert LinearTracker(SETTINGS).browse_url("A-1") == ""
+
+
+@pytest.mark.parametrize(
+    "url", ["http://tracker.example.com/acme/issue/A-1", "javascript:alert(1)", ""]
+)
+def test_urls_that_are_not_https_are_never_used(monkeypatch, url) -> None:
+    t, _ = _tracker(monkeypatch, [{"issues": [_issue("A-1", url=url)], "hasNextPage": False}])
+    t.search(encode_query((), 7), ())
+    assert t.browse_url("A-1") == "" and t.browse_url("Z-9") == ""
+
+
+def test_an_https_url_of_another_shape_links_only_its_own_ticket(monkeypatch) -> None:
+    t, _ = _tracker(
+        monkeypatch,
+        [{"issues": [_issue("A-1", url="https://tracker.example.com/A-1")], "hasNextPage": False}],
+    )
+    t.search(encode_query((), 7), ())
+    assert t.browse_url("A-1") == "https://tracker.example.com/A-1"
+    assert t.browse_url("Z-9") == ""  # no workspace prefix was learned from it
+
+
+def test_a_corrupt_remembered_url_is_ignored() -> None:
+    t = LinearTracker(SETTINGS)
+    path = t._base_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"base": "javascript:alert(1)//issue/"}))
+    assert t.browse_url("A-1") == ""
+    path.write_text("not json")
+    assert t.browse_url("A-1") == ""
