@@ -931,8 +931,16 @@ def _doctor_tool_checks(
             rows.append(("ok", "lsof available", ""))
         else:
             rows.append(("warn", "lsof not found", "pane rediscovery can't read agent cwds"))
-        if which("osascript") or which("terminal-notifier"):
-            rows.append(("ok", "desktop notifications: osascript", ""))
+        if which("alerter") or os.access("/opt/homebrew/bin/alerter", os.X_OK):
+            rows.append(("ok", "desktop notifications: alerter", ""))
+        elif which("osascript") or which("terminal-notifier"):
+            rows.append(
+                (
+                    "warn",
+                    "desktop notifications: no alerter",
+                    "clicks won't jump to the pane — brew install vjeantet/tap/alerter",
+                )
+            )
         else:
             rows.append(("warn", "no osascript or terminal-notifier", "no desktop notifications"))
     elif not os.path.exists("/proc/self/status"):

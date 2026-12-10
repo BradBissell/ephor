@@ -239,7 +239,81 @@ def applescript_string(text: str) -> str:
     return f'"{escaped}"'
 
 
-def _notify_macos(title: str, body: str) -> bool:
+# How long an alerter notification waits for a click before it closes itself.
+_ALERTER_TIMEOUT_SEC = 600
+# alerter exits at once when it is not allowed to post; one that is still
+# running after this long has been delivered.
+_ALERTER_SETTLE_SEC = 1.5
+
+
+def _watch_alerter(proc: subprocess.Popen[str], click_command: str) -> None:
+    """Wait for the notification to be answered; run ``click_command`` on a click."""
+    import json
+
+    try:
+        out, _ = proc.communicate()
+        result = json.loads(out or "{}")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return
+    if click_command and result.get("activationType") == "contentsClicked":
+        _run(["/bin/sh", "-c", click_command])
+
+
+def _notify_alerter(title: str, body: str, click_command: str = "") -> bool:
+    """Notify through alerter, which reports clicks instead of running commands.
+
+    Returns False when alerter is missing or refuses to post (not allowed
+    notifications), so the caller can fall back.
+    """
+    import threading
+
+    alerter = _tool("alerter", "/opt/homebrew/bin/alerter", "/usr/local/bin/alerter")
+    if alerter is None:
+        return False
+    try:
+        proc = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
+            [
+                alerter,
+                "--title",
+                title,
+                "--message",
+                body,
+                "--timeout",
+                str(_ALERTER_TIMEOUT_SEC),
+                "--json",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+    except (OSError, ValueError):
+        return False
+    try:
+        proc.wait(timeout=_ALERTER_SETTLE_SEC)
+    except subprocess.TimeoutExpired:
+        threading.Thread(
+            target=_watch_alerter, args=(proc, click_command), name="ephor-alerter", daemon=True
+        ).start()
+        return True
+    # Exited already: a click is impossible this fast, so it did not post.
+    return False
+
+
+def _notify_macos(title: str, body: str, click_command: str = "") -> bool:
+    if _notify_alerter(title, body, click_command):
+        return True
+    # A click on an osascript notification is attributed to Script Editor and
+    # opens it, so when there is somewhere to go (a tmux pane) terminal-notifier
+    # is preferred: its -execute runs the command on click.
+    notifier = _tool(
+        "terminal-notifier",
+        "/opt/homebrew/bin/terminal-notifier",
+        "/usr/local/bin/terminal-notifier",
+    )
+    if notifier is not None and click_command:
+        argv = [notifier, "-title", title, "-message", body, "-execute", click_command]
+        if _run(argv) is not None:
+            return True
     osascript = _tool("osascript", "/usr/bin/osascript")
     if osascript is not None:
         script = (
@@ -248,7 +322,6 @@ def _notify_macos(title: str, body: str) -> bool:
         )
         if _run([osascript, "-e", script]) is not None:
             return True
-    notifier = _tool("terminal-notifier", "/opt/homebrew/bin/terminal-notifier")
     if notifier is not None:
         return _run([notifier, "-title", title, "-message", body]) is not None
     return False
@@ -269,10 +342,14 @@ def _notify_linux(title: str, body: str) -> bool:
     return True
 
 
-def notify(title: str, body: str) -> bool:
-    """Pop a local desktop notification. Best-effort, never raises."""
+def notify(title: str, body: str, click_command: str = "") -> bool:
+    """Pop a local desktop notification. Best-effort, never raises.
+
+    ``click_command`` is a shell command to run when the notification is
+    clicked; only macOS (via terminal-notifier) supports it.
+    """
     if is_macos():
-        return _notify_macos(title, body)
+        return _notify_macos(title, body, click_command)
     return _notify_linux(title, body)
 
 
@@ -280,7 +357,8 @@ def notifier_available() -> bool:
     """Whether :func:`notify` has a backend to call on this platform."""
     if is_macos():
         return bool(
-            _tool("osascript", "/usr/bin/osascript")
+            _tool("alerter", "/opt/homebrew/bin/alerter", "/usr/local/bin/alerter")
+            or _tool("osascript", "/usr/bin/osascript")
             or _tool("terminal-notifier", "/opt/homebrew/bin/terminal-notifier")
         )
     return shutil.which("notify-send") is not None

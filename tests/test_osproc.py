@@ -218,6 +218,7 @@ def test_applescript_string_escapes(text: str, want: str) -> None:
 
 def test_notify_macos_uses_osascript(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(osproc, "is_macos", lambda: True)
+    monkeypatch.setattr(osproc, "_notify_alerter", lambda *a: False)
     monkeypatch.setattr(osproc, "_tool", lambda name, *fb: f"/usr/bin/{name}")
     fake = _fake(monkeypatch, {"osascript": (0, "")})
     assert osproc.notify('PR "42"', "CI red")
@@ -232,6 +233,7 @@ def test_notify_macos_uses_osascript(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_notify_macos_falls_back_to_terminal_notifier(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(osproc, "is_macos", lambda: True)
+    monkeypatch.setattr(osproc, "_notify_alerter", lambda *a: False)
     monkeypatch.setattr(osproc, "_tool", lambda name, *fb: f"/opt/homebrew/bin/{name}")
     fake = _fake(monkeypatch, {"osascript": (1, ""), "terminal-notifier": (0, "")})
     assert osproc.notify("t", "b")
@@ -240,6 +242,7 @@ def test_notify_macos_falls_back_to_terminal_notifier(monkeypatch: pytest.Monkey
 
 def test_notify_macos_without_any_backend(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(osproc, "is_macos", lambda: True)
+    monkeypatch.setattr(osproc, "_notify_alerter", lambda *a: False)
     monkeypatch.setattr(osproc, "_tool", lambda name, *fb: None)
     assert osproc.notify("t", "b") is False
     assert osproc.notifier_available() is False
@@ -263,3 +266,80 @@ def test_is_macos_follows_sys_platform(monkeypatch: pytest.MonkeyPatch) -> None:
     assert osproc.is_macos()
     monkeypatch.setattr(osproc.sys, "platform", "linux")
     assert not osproc.is_macos()
+
+
+def test_notify_macos_click_command_uses_terminal_notifier(monkeypatch: pytest.MonkeyPatch) -> None:
+    # osascript notifications open Script Editor when clicked, so a click
+    # action must go through terminal-notifier -execute instead.
+    monkeypatch.setattr(osproc, "is_macos", lambda: True)
+    monkeypatch.setattr(osproc, "_notify_alerter", lambda *a: False)
+    monkeypatch.setattr(osproc, "_tool", lambda name, *fb: f"/opt/homebrew/bin/{name}")
+    fake = _fake(monkeypatch, {"osascript": (0, ""), "terminal-notifier": (0, "")})
+    assert osproc.notify("t", "b", "tmux select-pane -t %3")
+    assert fake.calls == [
+        [
+            "/opt/homebrew/bin/terminal-notifier",
+            "-title",
+            "t",
+            "-message",
+            "b",
+            "-execute",
+            "tmux select-pane -t %3",
+        ]
+    ]
+
+
+def test_notify_macos_click_command_falls_back_to_osascript(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(osproc, "is_macos", lambda: True)
+    monkeypatch.setattr(osproc, "_notify_alerter", lambda *a: False)
+    monkeypatch.setattr(osproc, "_tool", lambda name, *fb: f"/usr/bin/{name}")
+    fake = _fake(monkeypatch, {"terminal-notifier": (1, ""), "osascript": (0, "")})
+    assert osproc.notify("t", "b", "tmux select-pane -t %3")
+    assert fake.calls[-1][0] == "/usr/bin/osascript"
+
+
+def test_notify_macos_prefers_alerter_for_click_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(osproc, "is_macos", lambda: True)
+    seen: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(osproc, "_notify_alerter", lambda t, b, c: seen.append((t, b, c)) or True)
+    assert osproc.notify("t", "b", "jump")
+    assert seen == [("t", "b", "jump")]
+
+
+def test_alerter_click_runs_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    ran: list[list[str]] = []
+
+    class Proc:
+        def communicate(self) -> tuple[str, None]:
+            return '{"activationType": "contentsClicked"}', None
+
+    monkeypatch.setattr(osproc, "_run", lambda argv: ran.append(argv) or "")
+    osproc._watch_alerter(Proc(), "tmux select-pane -t %3")  # type: ignore[arg-type]
+    assert ran == [["/bin/sh", "-c", "tmux select-pane -t %3"]]
+
+
+def test_alerter_dismiss_does_not_run_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    ran: list[list[str]] = []
+
+    class Proc:
+        def communicate(self) -> tuple[str, None]:
+            return '{"activationType": "timeout"}', None
+
+    monkeypatch.setattr(osproc, "_run", lambda argv: ran.append(argv) or "")
+    osproc._watch_alerter(Proc(), "jump")  # type: ignore[arg-type]
+    assert ran == []
+
+
+def test_alerter_missing_returns_false(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(osproc, "_tool", lambda name, *fb: None)
+    assert osproc._notify_alerter("t", "b", "jump") is False
+
+
+def test_notify_macos_uses_alerter_without_click_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(osproc, "is_macos", lambda: True)
+    seen: list[tuple[str, ...]] = []
+    monkeypatch.setattr(osproc, "_notify_alerter", lambda *a: seen.append(a) or True)
+    assert osproc.notify("t", "b")
+    assert seen == [("t", "b", "")]

@@ -392,3 +392,24 @@ def test_detect_focused_returns_none_when_list_clients_fails(
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     assert navigator.detect_focused_external_pane(self_pane="%1") is None
+
+
+def test_jump_shell_command_targets_pane_and_socket(monkeypatch) -> None:
+    from ephor.state.models import AgentState
+    from ephor.tmux import navigator
+
+    monkeypatch.setattr(navigator.shutil, "which", lambda name: "/usr/bin/tmux")
+    monkeypatch.setenv("TMUX", "/tmp/tmux-1/default,123,0")
+    state = AgentState(session_id="s", cwd="/", started_at="", tmux_pane="%7")
+    cmd = navigator.jump_shell_command(state)
+    assert "/usr/bin/tmux -S /tmp/tmux-1/default select-window -t %7" in cmd
+    assert "select-pane -t %7" in cmd
+
+
+def test_jump_shell_command_empty_without_pane(monkeypatch) -> None:
+    from ephor.state.models import AgentState
+    from ephor.tmux import navigator
+
+    monkeypatch.setattr(navigator.shutil, "which", lambda name: "/usr/bin/tmux")
+    state = AgentState(session_id="s", cwd="/", started_at="")
+    assert navigator.jump_shell_command(state) == ""

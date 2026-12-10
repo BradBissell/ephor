@@ -204,13 +204,25 @@ def _settings_path_for(provider: Provider) -> Path:
     return provider.settings_path()
 
 
+# Any install of ephor names its handler this way, wherever the package lives
+# (a venv's site-packages, an editable checkout, a pipx dir).
+_HANDLER_SUFFIX = "/ephor/hooks/event_handler.sh"
+
+
 def _is_ephor_entry(entry: dict[str, Any], handler_path: Path) -> bool:
-    """True iff this hook entry refers to OUR event_handler.sh."""
+    """True iff this hook entry runs an ephor event_handler.sh.
+
+    Matches the current handler path *and* any other path ending in
+    ``ephor/hooks/event_handler.sh``. Recognising only the current path made
+    an entry left by a previous install location (site-packages, then an
+    editable checkout) look like someone else's hook: ``init`` kept it and
+    added a second, so every event fired two handlers.
+    """
     hooks = entry.get("hooks") or []
     handler_str = str(handler_path)
     for h in hooks:
         cmd = h.get("command", "")
-        if isinstance(cmd, str) and handler_str in cmd:
+        if isinstance(cmd, str) and (handler_str in cmd or _HANDLER_SUFFIX in cmd):
             return True
     return False
 

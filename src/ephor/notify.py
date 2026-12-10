@@ -309,12 +309,12 @@ def _post(url: str, title: str, body: str, priority: str, tag: str, click: str =
         return False
 
 
-def _notify_send(title: str, body: str) -> bool:
-    """Local desktop fallback: notify-send on Linux, osascript on macOS.
+def _notify_send(title: str, body: str, click_command: str = "") -> bool:
+    """Local desktop fallback: notify-send on Linux, alerter on macOS.
     Best-effort, never raises."""
     from ephor import osproc
 
-    return osproc.notify(title, body)
+    return osproc.notify(title, body, click_command)
 
 
 # --- model ---------------------------------------------------------------
@@ -334,6 +334,9 @@ class Attention:
     # the order, while its reason (what the level and reason filters see)
     # stays CI_FAILED. "" ranks it by its reason.
     rank_kind: str = ""
+    # Shell command that jumps to this session's tmux pane; run when a
+    # desktop notification is clicked.
+    jump_command: str = ""
 
     @property
     def priority(self) -> str:
@@ -364,6 +367,7 @@ class _Outbound:
     tag: str
     click: str = ""
     keys: tuple[str, ...] = field(default_factory=tuple)
+    jump_command: str = ""
 
 
 class _Sender:
@@ -665,6 +669,7 @@ class Notifier:
                     tag=top.tag,
                     click=top.url,
                     keys=keys,
+                    jump_command=top.jump_command,
                 )
             ]
         if len(due) >= self._batch_threshold:
@@ -688,6 +693,7 @@ class Notifier:
                 tag=item.tag,
                 click=item.url,
                 keys=(self._key(item.session_id, item.reason),),
+                jump_command=item.jump_command,
             )
             for item in items
         ]
@@ -713,7 +719,7 @@ class Notifier:
                 message.click,
             )
         if self._desktop and not sent:
-            sent = _notify_send(message.title, message.body)
+            sent = _notify_send(message.title, message.body, message.jump_command)
         return sent
 
     def _on_result(self, message: _Outbound, ok: bool) -> None:
