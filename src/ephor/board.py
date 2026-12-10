@@ -55,6 +55,8 @@ from ephor import gitinfo
 from ephor.config import config_dir, ticket_projects
 from ephor.launcher import valid_tmux_session
 from ephor.providers import PROVIDERS
+from ephor.tracker import DEFAULT as DEFAULT_TRACKER
+from ephor.tracker import NAMES as TRACKER_NAMES
 from ephor.work_items import WorkItem
 
 BOARD_FILE = "board.toml"
@@ -145,6 +147,8 @@ class BoardSettings:
 
     projects: tuple[str, ...] = ()
     jql: str = DEFAULT_JQL
+    # Which ticket tracker the board reads (see ``ephor.tracker.NAMES``).
+    tracker: str = DEFAULT_TRACKER
     columns: tuple[Column, ...] = tuple(Column(n, (n.lower(),)) for n in DEFAULT_COLUMNS)
     # The opening prompt of a session started from a ticket row (``N``).
     # "" keeps the old behaviour: ``ephor start``'s fresh worktree and a bare
@@ -640,8 +644,15 @@ def _parse_board(raw: object, errors: list[str]) -> BoardSettings:
         errors.append("[board] must be a table")
         return BoardSettings()
     for key in raw:
-        if key not in {"projects", "jql", "columns", "start_prompt"}:
+        if key not in {"projects", "jql", "columns", "start_prompt", "tracker"}:
             errors.append(f"[board]: unknown key {key!r}")
+
+    tracker_name = raw.get("tracker", DEFAULT_TRACKER)
+    if tracker_name not in TRACKER_NAMES:
+        errors.append(
+            f"[board] tracker must be one of {', '.join(TRACKER_NAMES)}, got {tracker_name!r}"
+        )
+        tracker_name = DEFAULT_TRACKER
 
     projects: tuple[str, ...]
     if "projects" in raw:
@@ -671,7 +682,9 @@ def _parse_board(raw: object, errors: list[str]) -> BoardSettings:
 
     columns = _parse_columns(raw.get("columns", list(DEFAULT_COLUMNS)), errors)
     start_prompt = _parse_start_prompt(raw, "[board]", errors)
-    return BoardSettings(projects=projects, jql=jql, columns=columns, start_prompt=start_prompt)
+    return BoardSettings(
+        projects=projects, jql=jql, tracker=tracker_name, columns=columns, start_prompt=start_prompt
+    )
 
 
 def _parse_start_prompt(entry: Mapping[str, Any], where: str, errors: list[str]) -> str:

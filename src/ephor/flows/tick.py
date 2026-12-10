@@ -98,7 +98,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from ephor import eventlog, github, jira_api, work_items
+from ephor import eventlog, github, tracker, work_items
 from ephor.board import Assignee, BoardConfig, FlowRule, FlowSettings, Mode, Trigger
 from ephor.constants import AgentStatus
 from ephor.filelock import locked
@@ -116,8 +116,8 @@ from ephor.flows.snapshot import (
 )
 from ephor.flows.triggers import TriggerEvent
 from ephor.github import PullRequest
-from ephor.jira_api import Issue
 from ephor.state.models import AgentState
+from ephor.tracker import Issue
 from ephor.work_items import WorkItem
 
 # The launch guard's memory: a session launched on a ticket this recently
@@ -141,27 +141,27 @@ def _now() -> datetime:
 def _search(jql: str, fields: tuple[str, ...]) -> list[Issue] | None:
     # The Flagged field is the one custom field the board asks for.
     flagged = next((f for f in fields if f.startswith("customfield_")), "")
-    return jira_api.search(jql, fields, flagged_field=flagged)
+    return tracker.active().search(jql, fields, flagged_field=flagged)
 
 
-def _search_error() -> jira_api.RequestError | None:
-    return jira_api.last_error()
+def _search_error() -> tracker.RequestError | None:
+    return tracker.active().last_error()
 
 
 def _flagged_field() -> str | None:
-    return jira_api.flagged_field_id()
+    return tracker.active().flagged_field_id()
 
 
 def _myself() -> str | None:
-    return jira_api.myself()
+    return tracker.active().myself()
 
 
 def _jira_identity() -> str:
-    return jira_api.identity()
+    return tracker.active().identity()
 
 
 def _fetch_fresh(key: str) -> Issue | None:
-    return jira_api.fetch_fresh(key)
+    return tracker.active().fetch_fresh(key)
 
 
 def _sessions() -> list[AgentState]:
@@ -251,7 +251,7 @@ class TickDeps:
     list_prs: Callable[[Path], github.RepoPrs | None] = _list_prs
     pid_alive: Callable[[int], bool] = _pid_alive
     # Why the last search failed (HTTP status, Jira's words, Retry-After).
-    search_error: Callable[[], jira_api.RequestError | None] = _search_error
+    search_error: Callable[[], tracker.RequestError | None] = _search_error
     # The site's Flagged field id: "" none, None unknown (asked again next tick).
     flagged_field: Callable[[], str | None] = _flagged_field
     launchers: runners.Launchers = field(default_factory=runners.Launchers)
@@ -497,7 +497,7 @@ def _precondition(config: BoardConfig | None) -> TickStatus | None:
         return TickStatus.NO_CONFIG
     if not config.lanes_ok:
         return TickStatus.BOARD_INVALID
-    if not jira_api.is_configured():
+    if not tracker.active().is_configured():
         return TickStatus.JIRA_OFF
     return None
 
@@ -678,7 +678,7 @@ def _search_failed(
     previous: Snapshot | None, deps: TickDeps, *, dry_run: bool, now: datetime
 ) -> TickResult:
     """A failed board search: say why, in Jira's words, and honour a Retry-After."""
-    error: jira_api.RequestError | None = None
+    error: tracker.RequestError | None = None
     with contextlib.suppress(Exception):
         error = deps.search_error()
     detail = ""
@@ -713,7 +713,7 @@ def jql_filter(rule: FlowRule, keys: Iterable[str], deps: TickDeps) -> tuple[set
     with contextlib.suppress(Exception):
         found = deps.search(query, _JQL_FIELDS)
     if found is None:
-        error: jira_api.RequestError | None = None
+        error: tracker.RequestError | None = None
         with contextlib.suppress(Exception):
             error = deps.search_error()
         why = f" ({error.summary})" if error is not None else ""

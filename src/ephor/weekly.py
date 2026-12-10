@@ -53,7 +53,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from ephor import eventlog, jira_api
+from ephor import eventlog, tracker
 from ephor.board import BoardSettings
 from ephor.review_findings import (
     Finding,
@@ -185,7 +185,7 @@ def _category(status: str, logged: str, board: BoardSettings | None) -> str:
         if lane in names:
             return _IN_PROGRESS
         return ""
-    return _DONE if status.strip().lower() in jira_api.done_statuses() else ""
+    return _DONE if status.strip().lower() in tracker.active().done_statuses() else ""
 
 
 def _lane(status: str, logged: object, board: BoardSettings | None) -> tuple[str, int]:

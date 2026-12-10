@@ -1666,7 +1666,7 @@ def _cmd_attention(*, as_json: bool) -> int:
     """
     import json as _json
 
-    from ephor import attention, board, jira_api, work_items
+    from ephor import attention, board, tracker, work_items
     from ephor.flows import runs
     from ephor.flows import snapshot as board_snapshot
 
@@ -1682,7 +1682,7 @@ def _cmd_attention(*, as_json: bool) -> int:
         board=settings,
         now=datetime.now(UTC),
         session_ticket=session_ticket,
-        browse_url=jira_api.browse_url,
+        browse_url=tracker.active().browse_url,
     )
     if as_json:
         print(_json.dumps([item.to_dict() for item in items], indent=1))

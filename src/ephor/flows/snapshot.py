@@ -77,11 +77,11 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from ephor import eventlog, jira_api
+from ephor import eventlog, tracker
 from ephor.board import BoardSettings
 from ephor.flows import flows_dir, runs
 from ephor.flows.runs import as_int, as_str, iso, parse_iso
-from ephor.jira_api import Issue
+from ephor.tracker import Issue
 
 SNAPSHOT_FILE = "snapshot.json"
 TICK_LOCK_FILE = "tick.lock"
@@ -415,7 +415,7 @@ class Snapshot:
     tickets: Mapping[str, TicketState] = field(default_factory=dict)
     rules_seen: tuple[str, ...] = ()
     myself: str = ""  # the configured user's Jira accountId, cached by the tick
-    # jira_api.identity() of the credentials ``myself`` was fetched with. A
+    # tracker identity() of the credentials ``myself`` was fetched with. A
     # different site or email is a different "me", and is asked again.
     myself_for: str = ""
     # When on_pr rules last asked gh about the board's tickets, and what it
@@ -428,7 +428,7 @@ class Snapshot:
     # answer is a fresh baseline rather than a burst of opened/merged.
     pr_repos: Mapping[str, str] = field(default_factory=dict)
     # The site's "Flagged" custom field id ("" when it has none), and the
-    # jira_api.identity() it was looked up for, like ``myself_for``.
+    # tracker identity() it was looked up for, like ``myself_for``.
     flagged_field: str = ""
     flagged_for: str = ""
     # session id -> what the last tick saw of it (on_session rules only).
@@ -592,7 +592,7 @@ def fetch(
     """Every ticket on the board, or None when the search failed. Blocking."""
     if not board.projects:
         return None
-    run = search or jira_api.search
+    run = search or tracker.active().search
     return run(board.search_jql(), search_fields(flagged_field))
 
 
@@ -819,7 +819,7 @@ class RefreshResult:
             moved = len(self.transitions)
             return f"{count} ticket(s) on the board, {moved} moved"
         if self.status is RefreshStatus.JIRA_OFF:
-            missing = jira_api.missing_credentials()
+            missing = tracker.active().missing_credentials()
             return f"Jira is not configured — missing {missing}" if missing else "Jira is off"
         return {
             RefreshStatus.LOCKED: "another tick is running — it will update the snapshot",

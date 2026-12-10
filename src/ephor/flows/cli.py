@@ -29,7 +29,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from ephor import board, jira_api, work_items
+from ephor import board, tracker, work_items
 from ephor.constants import AgentStatus
 from ephor.flows import printable, runs, ticket_sort_key
 from ephor.flows import snapshot as board_snapshot
@@ -595,11 +595,11 @@ def cmd_check() -> int:
     # Before the Jira probe, which can end the check early.
     if runs.is_paused():
         print("flows: PAUSED — `ephor flows resume` to dispatch again")
-    missing = jira_api.missing_credentials()
+    missing = tracker.active().missing_credentials()
     if missing:
         print(f"jira: not configured — missing {missing}")
         return 1
-    account = jira_api.myself()
+    account = tracker.active().myself()
     if account is None:
         print("jira: /myself did not answer — check the URL and token")
         return 1
@@ -607,9 +607,11 @@ def cmd_check() -> int:
     if config.lanes_ok and config.board.projects:
         # The board's own search, one result: a JQL Jira rejects (a field the
         # site does not have) otherwise only shows up as a tick that fails.
-        found = jira_api.search(config.board.search_jql(), ("status",), page_size=1, max_pages=1)
+        found = tracker.active().search(
+            config.board.search_jql(), ("status",), page_size=1, max_pages=1
+        )
         if found is None:
-            failure = jira_api.last_error()
+            failure = tracker.active().last_error()
             why = f" ({failure.summary})" if failure is not None else ""
             print(f"jira: the board search failed{why} — check [board] jql and projects")
             return 1
@@ -619,8 +621,8 @@ def cmd_check() -> int:
                 continue
             # The board's scope AND the rule's condition: does Jira accept it?
             query = f"project in ({', '.join(config.board.projects)}) AND ({rule.jql})"
-            if jira_api.search(query, ("status",), page_size=1, max_pages=1) is None:
-                failure = jira_api.last_error()
+            if tracker.active().search(query, ("status",), page_size=1, max_pages=1) is None:
+                failure = tracker.active().last_error()
                 why = f" ({failure.summary})" if failure is not None else ""
                 print(f"jira: flow {rule.name}: its jql was rejected{why}")
                 status = 1

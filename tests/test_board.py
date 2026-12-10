@@ -864,3 +864,11 @@ def test_start_flow_values_are_sanitized_like_start_prompt() -> None:
     assert len(prompt) <= len("/review-pr DR-1 ") + board.START_PROMPT_VALUE_MAX
     # command= values stay exactly as given, shell-quoted.
     assert command.render(ticket="DR-1", title="a\nb") == "notify 'a\nb'"
+
+
+def test_tracker_defaults_to_jira_and_rejects_unknown_names() -> None:
+    assert board.parse({"board": {"projects": ["DR"]}}).board.tracker == "jira"
+    config = board.parse({"board": {"projects": ["DR"], "tracker": "jira"}})
+    assert config.board.tracker == "jira" and not config.errors
+    bad = board.parse({"board": {"projects": ["DR"], "tracker": "carrier-pigeon"}})
+    assert any("tracker must be one of" in e for e in bad.errors)
