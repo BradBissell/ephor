@@ -14,6 +14,15 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def _reset_tracker_selection():
+    from ephor import tracker
+
+    tracker.reset()
+    yield
+    tracker.reset()
+
+
+@pytest.fixture(autouse=True)
 def _sandbox_user_paths(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
