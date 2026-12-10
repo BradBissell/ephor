@@ -107,7 +107,7 @@ actually offers, in this order of trust:
 |---|---|
 | git branch at the session's cwd | the worktree-per-ticket case |
 | the branch's upstream | rescues a detached HEAD, and a local `work` branch pushed as `origin/DR-8222-x` |
-| path, from cwd up to the **worktree root** | `~/projects/work/aim-myt/DR-8222`; stopping at the root keeps an unrelated `~/DR-100-scratch/` ancestor from claiming the session |
+| path, from cwd up to the **worktree root** | `~/projects/work/myapp/DR-8222`; stopping at the root keeps an unrelated `~/DR-100-scratch/` ancestor from claiming the session |
 | the branch's own commit subjects and bodies | catches `fix/some-descriptive-name` whose commits say `feat(DR-8222): …` |
 | the pull request's title, body and head ref | free — `gh` was already called for the link |
 | tmux window label | set by a start-work flow, but a label a human can rename |
@@ -212,7 +212,7 @@ projects = ["DR"]
 columns = ["To Do", "In Progress", "Peer Review", "Done"]
 
 [repos]
-DR = "~/projects/work/aim-myt"
+DR = "~/projects/work/myapp"
 
 [[flow]]                       # offer a review when a ticket lands in Peer Review
 name = "review"

@@ -21,7 +21,7 @@ jql = "assignee = currentUser() AND (statusCategory != Done OR updated >= -7d)"
 columns = ["To Do", "In Progress", { name = "Review", statuses = ["Peer Review", "QA"] }, "Done"]
 
 [repos]
-DR = "~/projects/work/aim-myt"
+DR = "~/projects/work/myapp"
 
 [flows]
 tmux_session = ""
@@ -81,7 +81,7 @@ def test_the_documented_example_is_valid() -> None:
     assert config.board.projects == ("DR",)
     assert [c.name for c in config.board.columns] == ["To Do", "In Progress", "Review", "Done"]
     assert config.board.lane_names()[-1] == board.OTHER_LANE
-    assert config.repos == {"DR": "~/projects/work/aim-myt"}
+    assert config.repos == {"DR": "~/projects/work/myapp"}
     assert config.flows.max_event_age == 1800.0
     assert config.flows.confirm_ttl == 86400.0
 
@@ -427,7 +427,7 @@ def test_resolve_repo_ignores_a_worktree_record_naming_the_configured_root(
 
 
 def test_relative_repo_paths_are_rejected() -> None:
-    config = board.parse({"board": {"projects": ["DR"]}, "repos": {"DR": "aim-myt"}})
+    config = board.parse({"board": {"projects": ["DR"]}, "repos": {"DR": "myapp"}})
     assert config.flow_errors == ("[repos] DR: must be an absolute path (or start with ~)",)
     assert config.repos == {}
     ok = board.parse({"board": {"projects": ["DR"]}, "repos": {"DR": "~/code", "OPS": "/srv/x"}})

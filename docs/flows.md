@@ -172,7 +172,7 @@ prefer `{context}`, which is built from statuses, PR numbers and CI states.
 
 ```toml
 [repos]
-DR = "~/projects/work/aim-myt"
+DR = "~/projects/work/myapp"
 ```
 
 This maps a project key to a checkout. Paths must be absolute (or start
@@ -348,7 +348,7 @@ The payload:
   "assignee_id": "5f…",
   "pr": {"number": 41, "url": "https://github.com/o/r/pull/41", "head_sha": "9c1e…", "state": "MERGED"},
   "session_id": "",
-  "repo_path": "/home/you/projects/work/aim-myt"
+  "repo_path": "/home/you/projects/work/myapp"
 }
 ```
 
@@ -527,7 +527,7 @@ jql = '(assignee = currentUser() OR Reviewer = currentUser()) AND (statusCategor
 columns = ["To Do", "In Progress", "Peer Review", "QA", "Done"]
 
 [repos]
-DR = "~/projects/work/aim-myt"
+DR = "~/projects/work/myapp"
 
 [[flow]]
 name = "review"

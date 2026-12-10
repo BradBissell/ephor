@@ -10,7 +10,7 @@ it is. The chain runs most-trustworthy first and stops at the first hit:
      generic branch (``work``) pushed to a ticket-named remote one.
   4. The path, scanned from ``cwd`` up to the *worktree root* — a
      worktree-per-ticket flow puts the key right there
-     (``~/projects/work/aim-myt/DR-8222``). Stopping at the root matters:
+     (``~/projects/work/myapp/DR-8222``). Stopping at the root matters:
      scanning every ancestor lets an unrelated ``~/DR-100-scratch/`` two
      levels up claim the session.
   5. The branch's own commit subjects and bodies, which catch the very
