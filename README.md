@@ -107,7 +107,7 @@ actually offers, in this order of trust:
 |---|---|
 | git branch at the session's cwd | the worktree-per-ticket case |
 | the branch's upstream | rescues a detached HEAD, and a local `work` branch pushed as `origin/DR-8222-x` |
-| path, from cwd up to the **worktree root** | `~/projects/work/aim-myt/DR-8222`; stopping at the root keeps an unrelated `~/DR-100-scratch/` ancestor from claiming the session |
+| path, from cwd up to the **worktree root** | `~/projects/work/myapp/DR-8222`; stopping at the root keeps an unrelated `~/DR-100-scratch/` ancestor from claiming the session |
 | the branch's own commit subjects and bodies | catches `fix/some-descriptive-name` whose commits say `feat(DR-8222): …` |
 | the pull request's title, body and head ref | free — `gh` was already called for the link |
 | tmux window label | set by a start-work flow, but a label a human can rename |
@@ -212,7 +212,7 @@ projects = ["DR"]
 columns = ["To Do", "In Progress", "Peer Review", "Done"]
 
 [repos]
-DR = "~/projects/work/aim-myt"
+DR = "~/projects/work/myapp"
 
 [[flow]]                       # offer a review when a ticket lands in Peer Review
 name = "review"
@@ -389,7 +389,11 @@ tmux new-window -d -n attention 'watch -c -n 1800 ephor attention'
 
    `--no-agent` leaves the window on a plain shell, `--name` overrides the
    window label, `--prompt` hands the agent an opening instruction, and
-   `--base` picks a different starting ref. An existing branch is *adopted*,
+   `--base` picks a different starting ref. `--branch bbissell/MC-123` names
+   the branch exactly (instead of `MC-123[-slug]`) for a team whose
+   branch-naming rule needs a `<user-id>/` prefix; it overrides `--title`,
+   and git must accept the name. The worktree directory stays keyed by the
+   ticket. An existing branch is *adopted*,
    never reset — an abandoned attempt may hold commits that were never
    pushed. `EPHOR_ENV_LINKS=applications/api/.env,applications/ui/.env`
    covers a monorepo that keeps its env files next to the apps that read
@@ -728,8 +732,12 @@ under `env -u` for `EPHOR_JIRA_TOKEN`, `JIRA_API_TOKEN`,
   MacPorts; the handler looks in `/opt/homebrew/bin` and `/opt/local/bin`
   as well as the system directories. `ephor doctor` checks all of this.
 - On macOS, process lookups use the base-system `ps` and `lsof` (there is
-  no `/proc`), and desktop notifications use `osascript` (or
-  `terminal-notifier` if installed) instead of `notify-send`
+  no `/proc`), and desktop notifications use `alerter` instead of
+  `notify-send`. Install it with `brew install vjeantet/tap/alerter` and
+  allow it in System Settings → Notifications; clicking a notification
+  jumps to the session's tmux pane. Without `alerter`, ephor falls back to
+  `terminal-notifier`, then `osascript` — whose notifications open Script
+  Editor when clicked
 - tmux 3.2+ (for jump-to-pane navigation)
 - At least one supported coding agent installed (Claude Code, Gemini CLI,
   Antigravity CLI, Codex CLI, Grok CLI, or OpenCode) with a session run

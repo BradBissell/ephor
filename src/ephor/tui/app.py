@@ -738,9 +738,11 @@ class EphorApp(App[int]):
         prompt stays one event instead of one per flap.
         """
         from ephor.constants import ATTENTION_STATUSES
+        from ephor.tmux.navigator import jump_shell_command
 
         label = ticket or agent.project_name or agent.session_id[:8]
         where = agent.project_name or agent.cwd
+        jump = jump_shell_command(agent)
         if agent.status in ATTENTION_STATUSES:
             reason = str(agent.status)
             self._attention.append(
@@ -749,6 +751,7 @@ class EphorApp(App[int]):
                     reason=reason,
                     label=label,
                     detail=f"{reason.replace('_', ' ').lower()} — {where}",
+                    jump_command=jump,
                 )
             )
             return
@@ -772,6 +775,7 @@ class EphorApp(App[int]):
                     detail=f"{WORK_ATTENTION_DISPLAY[work][1]} — {where}",
                     url=pr.url if pr is not None else "",
                     rank_kind=rank_kind,
+                    jump_command=jump,
                 )
             )
 

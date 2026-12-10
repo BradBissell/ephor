@@ -65,7 +65,7 @@ def test_extract_ticket_finds_key_in_branch_name() -> None:
 
 
 def test_extract_ticket_finds_key_in_path() -> None:
-    assert extract_ticket("/home/me/projects/work/aim-myt/DR-1234/src") == "DR-1234"
+    assert extract_ticket("/home/me/projects/work/myapp/DR-1234/src") == "DR-1234"
 
 
 def test_extract_ticket_returns_none_when_absent() -> None:
@@ -239,7 +239,7 @@ def test_match_for_cwd_ignores_an_ancestor_outside_the_worktree(tmp_path: Path) 
 
 
 def test_match_for_cwd_still_reads_the_worktree_directory_name(tmp_path: Path) -> None:
-    repo = _repo(tmp_path / "aim-myt" / "DR-8222")
+    repo = _repo(tmp_path / "myapp" / "DR-8222")
     nested = repo / "src" / "deep"
     nested.mkdir(parents=True)
     match = jira_module.match_for_cwd(nested)

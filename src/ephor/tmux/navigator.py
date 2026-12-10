@@ -165,6 +165,26 @@ def jump_to(state: AgentState) -> JumpOutcome:
     return JumpOutcome(JumpResult.OK)
 
 
+def jump_shell_command(state: AgentState) -> str:
+    """Shell command that selects ``state``'s tmux pane, or "" if unknown.
+
+    Run from a notification click, outside any tmux client, so it names the
+    tmux binary and server socket explicitly instead of relying on $TMUX.
+    """
+    import shlex
+
+    pane = state.tmux_pane
+    tmux = shutil.which("tmux")
+    if not pane or not tmux:
+        return ""
+    base = [tmux]
+    socket = (os.environ.get("TMUX") or "").split(",")[0]
+    if socket:
+        base += ["-S", socket]
+    q = shlex.join
+    return f"{q([*base, 'select-window', '-t', pane])}; {q([*base, 'select-pane', '-t', pane])}"
+
+
 # ---- session lifecycle: kill a session + tmux window ---------------------
 
 

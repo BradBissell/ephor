@@ -101,6 +101,13 @@ def _build_parser() -> argparse.ArgumentParser:
     start_p.add_argument("ticket", help="Jira key, e.g. DR-8222")
     start_p.add_argument("--title", default="", help="Short summary; becomes the branch slug")
     start_p.add_argument(
+        "--branch",
+        default="",
+        metavar="NAME",
+        help="Exact name for the new branch (e.g. bbissell/MC-123) instead of <TICKET>[-slug]; "
+        "for teams whose branch-naming rule needs a prefix. Overrides --title for the branch",
+    )
+    start_p.add_argument(
         "--provider", default="claude", help="Coding agent to launch (default: claude)"
     )
     start_p.add_argument(
@@ -363,6 +370,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cmd_start(
             args.ticket,
             title=args.title,
+            branch=args.branch,
             provider=args.provider,
             base=args.base,
             prompt=args.prompt,
@@ -923,8 +931,16 @@ def _doctor_tool_checks(
             rows.append(("ok", "lsof available", ""))
         else:
             rows.append(("warn", "lsof not found", "pane rediscovery can't read agent cwds"))
-        if which("osascript") or which("terminal-notifier"):
-            rows.append(("ok", "desktop notifications: osascript", ""))
+        if which("alerter") or os.access("/opt/homebrew/bin/alerter", os.X_OK):
+            rows.append(("ok", "desktop notifications: alerter", ""))
+        elif which("osascript") or which("terminal-notifier"):
+            rows.append(
+                (
+                    "warn",
+                    "desktop notifications: no alerter",
+                    "clicks won't jump to the pane — brew install vjeantet/tap/alerter",
+                )
+            )
         else:
             rows.append(("warn", "no osascript or terminal-notifier", "no desktop notifications"))
     elif not os.path.exists("/proc/self/status"):
@@ -1185,6 +1201,7 @@ def _cmd_start(
     provider: str,
     base: str,
     prompt: str,
+    branch: str = "",
     window_name: str = "",
     launch_agent: bool = True,
     dry_run: bool,
@@ -1254,6 +1271,7 @@ def _cmd_start(
     result = launcher.start(
         ticket,
         title=title,
+        branch=branch,
         provider=provider,
         base=base,
         prompt=prompt,
@@ -1648,7 +1666,7 @@ def _cmd_attention(*, as_json: bool) -> int:
     """
     import json as _json
 
-    from ephor import attention, board, jira_api, work_items
+    from ephor import attention, board, tracker, work_items
     from ephor.flows import runs
     from ephor.flows import snapshot as board_snapshot
 
@@ -1664,7 +1682,7 @@ def _cmd_attention(*, as_json: bool) -> int:
         board=settings,
         now=datetime.now(UTC),
         session_ticket=session_ticket,
-        browse_url=jira_api.browse_url,
+        browse_url=tracker.active().browse_url,
     )
     if as_json:
         print(_json.dumps([item.to_dict() for item in items], indent=1))

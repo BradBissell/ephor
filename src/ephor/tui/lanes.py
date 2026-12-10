@@ -58,7 +58,7 @@ from rich.cells import cell_len
 from textual import events
 from textual.widgets import Static
 
-from ephor import board, jira_api, work_items
+from ephor import board, tracker, work_items
 from ephor.board import OTHER_LANE, UNTICKETED_LANE, BoardConfig, BoardSettings, Column
 from ephor.constants import ATTENTION_STATUSES, AgentStatus
 from ephor.flows import printable, runs, ticket_sort_key
@@ -150,7 +150,7 @@ def gather(*, refresh: bool, force: bool = False) -> LaneData:
     """
     config = board.load()
     result: RefreshResult | None = None
-    if refresh and config is not None and config.lanes_ok and jira_api.is_configured():
+    if refresh and config is not None and config.lanes_ok and tracker.active().is_configured():
         result = flows_tick.run(config, force=force).refresh
     snap = result.snapshot if result is not None and result.ok else board_snapshot.load()
     statuses = {key: w.jira_status for key, w in work_items.load_all().items() if w.jira_status}
@@ -163,14 +163,14 @@ def gather(*, refresh: bool, force: bool = False) -> LaneData:
         work_status=statuses,
         result=result,
         runs=tuple(runs.list_runs()),
-        jira_missing=jira_api.missing_credentials() if config is not None else "",
+        jira_missing=tracker.active().missing_credentials() if config is not None else "",
         snapshot_mtime=mtime,
     )
 
 
 def jira_browse_url(key: str) -> str:
-    """The ticket's page on the configured Jira site (see :func:`ephor.jira_api.browse_url`)."""
-    return jira_api.browse_url(key)
+    """The ticket's page on the configured Jira site (see :meth:`ephor.tracker.Tracker.browse_url`)."""
+    return tracker.active().browse_url(key)
 
 
 class Lanes:
@@ -369,7 +369,7 @@ class Lanes:
 
     def done_lanes(self) -> frozenset[str]:
         """Lanes holding finished work — folded the first time they are drawn."""
-        finished = jira_api.done_statuses()
+        finished = tracker.active().done_statuses()
         settings = self.settings
         lanes = {
             column.name

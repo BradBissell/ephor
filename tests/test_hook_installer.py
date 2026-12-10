@@ -656,3 +656,43 @@ def test_opencode_uninstall_removes_plugin(opencode_paths: Path) -> None:
 def test_opencode_uninstall_noop_when_absent(opencode_paths: Path) -> None:
     plan = installer.uninstall("opencode")
     assert plan.events_with_ephor_hook == []
+
+
+def test_install_replaces_entries_from_another_install_path(
+    settings_path: Path, fake_handler: Path
+) -> None:
+    """Regression: an entry left by a previous install location (e.g. the
+    venv's site-packages before an editable install) must be replaced, not kept
+    next to the new one — that fired every event's handler twice."""
+    old = (
+        "/home/u/.local/share/ephor-venv/lib/python3.12/site-packages/ephor/hooks/event_handler.sh"
+    )
+    other = {"matcher": "", "hooks": [{"type": "command", "command": "echo mine"}]}
+    stale = {
+        "matcher": "",
+        "hooks": [{"type": "command", "command": f'EPHOR_PROVIDER=claude "{old}"'}],
+    }
+    settings_path.write_text(json.dumps({"hooks": {"SessionStart": [other, stale]}}))
+
+    plan = installer.plan_install()
+    assert "SessionStart" in plan.events_to_add
+
+    installer.install()
+    entries = json.loads(settings_path.read_text())["hooks"]["SessionStart"]
+    commands = [h["command"] for e in entries for h in e["hooks"]]
+    assert not any(old in c for c in commands)
+    assert sum(str(fake_handler) in c for c in commands) == 1
+    assert "echo mine" in commands, "non-ephor hooks must be untouched"
+
+
+def test_uninstall_removes_entries_from_other_install_paths(
+    settings_path: Path, fake_handler: Path
+) -> None:
+    old = "/opt/venv/lib/python3.12/site-packages/ephor/hooks/event_handler.sh"
+    stale = {
+        "matcher": "",
+        "hooks": [{"type": "command", "command": f'EPHOR_PROVIDER=claude "{old}"'}],
+    }
+    settings_path.write_text(json.dumps({"hooks": {"Stop": [stale]}}))
+    installer.uninstall()
+    assert "hooks" not in json.loads(settings_path.read_text())

@@ -33,7 +33,7 @@ start_prompt = "/next-step {ticket} {context}"
 
 [repos]
 # Where a project's flows run when the ticket has no worktree of its own.
-DR = "~/projects/work/aim-myt"
+DR = "~/projects/work/myapp"
 
 [flows]
 tmux_session = ""          # "" = the current tmux session; set it for a systemd timer
