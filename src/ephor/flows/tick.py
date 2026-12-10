@@ -457,7 +457,8 @@ def run(
     pre-launch Jira re-check, and reports what it would have done.
 
     A real tick is **skipped** (``SKIPPED``, which is ok) when the snapshot
-    is younger than :data:`COALESCE_SEC` — unless ``force``, or a run was
+    is younger than the board's refresh gap (:data:`COALESCE_SEC` for Jira, ten
+    minutes for Linear, or ``[board] refresh``) — unless ``force``, or a run was
     approved since that snapshot, which is what the dashboard's "approve,
     then tick" relies on. Nothing is read from Jira for a skipped tick. Nor
     for one inside a Retry-After that Jira gave (``BACKOFF``), forced or
@@ -476,20 +477,20 @@ def run(
         return _tick_locked(config, dry_run=False, force=force, deps=tools, now=moment)
 
 
-def _coalesce(previous: Snapshot | None, now: datetime) -> str:
+def _coalesce(previous: Snapshot | None, now: datetime, gap: float) -> str:
     """Why this tick can be skipped ("" when it cannot): a fresh snapshot, nothing approved since."""
     if previous is None:
         return ""
     age = previous.age_sec(now)
     taken = previous.taken
-    if age is None or taken is None or age >= COALESCE_SEC or taken > now:
+    if age is None or taken is None or age >= gap or taken > now:
         return ""
     for found in runs.list_runs():
         if found.state is RunState.CLAIMED and found.attempts == 0:
             approved = runs.parse_iso(found.approved_at or found.updated_at)
             if approved is None or approved >= taken:
                 return ""
-    return f"skipped: the snapshot is {int(age)}s old (ticks closer than {COALESCE_SEC:g}s coalesce; --force to tick anyway)"
+    return f"skipped: the snapshot is {int(age)}s old (ticks closer than {gap:g}s coalesce; --force to tick anyway)"
 
 
 def _precondition(config: BoardConfig | None) -> TickStatus | None:
@@ -516,7 +517,7 @@ def _tick_locked(
             dry_run=dry_run,
             detail=f"Jira asked ephor to back off ({why or 'HTTP 429'}) — next search after {local}",
         )
-    skip = "" if force else _coalesce(previous, now)
+    skip = "" if force else _coalesce(previous, now, config.board.min_tick_gap(COALESCE_SEC))
     if skip:
         return TickResult(TickStatus.SKIPPED, snapshot=previous, dry_run=dry_run, detail=skip)
 

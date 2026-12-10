@@ -58,7 +58,7 @@ def add_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) 
     tick_p.add_argument(
         "--force",
         action="store_true",
-        help=f"Tick even if the snapshot is younger than {flows_tick.COALESCE_SEC:g}s",
+        help="Tick even if the snapshot is younger than the board's refresh interval",
     )
     watch_p = sub.add_parser("watch", help="Run a tick every --interval seconds until Ctrl-C")
     watch_p.add_argument(
@@ -571,6 +571,7 @@ def cmd_check() -> int:
     else:
         print(f"  ok: {len(config.board.columns)} column(s), {len(config.rules)} flow(s)")
         print(f"  search: {config.board.search_query()}")
+        print(f"  refresh: every {config.board.min_tick_gap(flows_tick.COALESCE_SEC):g}s")
         for rule in config.rules:
             what = f"start={rule.start!r}" if rule.start else f"command={rule.command!r}"
             extra = "".join(
