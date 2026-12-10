@@ -30,6 +30,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -47,6 +49,17 @@ _CATEGORY = {
     "cancelled": "done",
 }
 _DONE_NAMES = frozenset({"done", "canceled", "cancelled", "completed"})
+# ``https://<host>/<workspace>/issue/`` — everything before a ticket key in an
+# issue URL. A key alone completes it, which is how a ticket seen only in the
+# board snapshot (never fetched by this process) can still be linked.
+_ISSUE_BASE_RE = re.compile(r"^(https://[^/\s]+/[^/\s]+/issue/)[^/\s]+")
+
+# What this process has learned, shared by every LinearTracker. board.load()
+# builds a fresh tracker each time the config is read, so per-instance
+# memory would be forgotten between one dashboard refresh and the next.
+_URLS: dict[str, str] = {}
+_BASES: dict[str, str] = {}
+
 PAGE_SIZE = 50
 MAX_PAGES = 10
 
@@ -126,7 +139,6 @@ class LinearTracker:
 
     def __init__(self, settings: McpSettings) -> None:
         self.settings = settings
-        self._urls: dict[str, str] = {}
         self._me: str | None = None
 
     # -- configuration ----------------------------------------------------
@@ -146,7 +158,48 @@ class LinearTracker:
         return hashlib.sha256(who.encode()).hexdigest()[:16]
 
     def browse_url(self, key: str) -> str:
-        return self._urls.get(key, "")
+        """The ticket's page: its own URL when seen, else the workspace's issue URL + key."""
+        if not key:
+            return ""
+        if key in _URLS:
+            return _URLS[key]
+        base = self._issue_base()
+        return f"{base}{key}" if base else ""
+
+    def _base_path(self) -> Any:
+        path = mcp_oauth.store_path(self.settings)
+        return path.with_name(path.stem + ".issues-url.json")
+
+    def _issue_base(self) -> str:
+        """The ``…/issue/`` prefix, from this process or from the last run."""
+        cached = _BASES.get(self.settings.url)
+        if cached:
+            return cached
+        try:
+            data = json.loads(self._base_path().read_text())
+        except (OSError, ValueError):
+            return ""
+        base = data.get("base") if isinstance(data, dict) else None
+        if isinstance(base, str) and _ISSUE_BASE_RE.match(base + "x"):
+            _BASES[self.settings.url] = base
+            return base
+        return ""
+
+    def _learn_base(self, url: str) -> None:
+        found = _ISSUE_BASE_RE.match(url)
+        if not found or _BASES.get(self.settings.url) == found.group(1):
+            return
+        _BASES[self.settings.url] = found.group(1)
+        path = self._base_path()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            tmp = path.with_suffix(".tmp")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as handle:
+                json.dump({"base": found.group(1)}, handle)
+            os.replace(tmp, path)
+        except OSError:
+            pass  # a link that is not remembered across runs is a nuisance, not a failure
 
     def done_statuses(self) -> frozenset[str]:
         return _DONE_NAMES
@@ -197,7 +250,8 @@ class LinearTracker:
             and url.startswith("https://")
             and isinstance(payload.get("id"), str)
         ):
-            self._urls[payload["id"]] = url
+            _URLS[payload["id"]] = url
+            self._learn_base(url)
 
     def search(
         self, query: str, fields: tuple[str, ...] = (), **options: Any

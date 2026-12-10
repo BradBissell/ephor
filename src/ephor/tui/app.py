@@ -169,6 +169,16 @@ JIRA_REFRESH_INTERVAL = 60.0
 __all__ = ["EphorApp", "group_key_of", "is_group_row", "is_session_row", "is_virtual_row", "run"]
 
 
+def _no_link_hint() -> str:
+    """Why a ticket has no page to open, in the words of the board's tracker."""
+    from ephor import tracker
+
+    active = tracker.active()
+    if active.name == "jira":
+        return "set EPHOR_JIRA_URL (or JIRA_URL) to open it in Jira"
+    return f"no link yet — it is learned once the board has read the ticket from {active.name}"
+
+
 class StatusToast(Static):
     """One-line ephemeral message at the bottom (jump result, errors, etc.)."""
 
@@ -2117,18 +2127,16 @@ class EphorApp(App[int]):
     # ---- pull requests --------------------------------------------------
 
     def _open_jira(self, ticket: str) -> None:
-        """Open ``ticket`` in Jira, or say why not (and what it is)."""
+        """Open ``ticket`` in its tracker, or say why not (and what it is)."""
         url = jira_browse_url(ticket)
         if url:
             self.open_url(url)
-            self._set_toast(f"opening {markup_text(ticket)} in Jira — {markup_text(url)}")
+            self._set_toast(f"opening {markup_text(ticket)} — {markup_text(url)}")
             return
         record = self._lanes.ticket(ticket)
         # Jira status names are admin-typed text; the toast parses markup.
         status = f" · {markup_text(record.status, 40)}" if record and record.status else ""
-        self._set_toast(
-            f"{markup_text(ticket)}{status} — set EPHOR_JIRA_URL (or JIRA_URL) to open it in Jira"
-        )
+        self._set_toast(f"{markup_text(ticket)}{status} — {_no_link_hint()}")
 
     def action_open_jira(self) -> None:
         """Open the cursor row's ticket in Jira. Bound to `J`; the cursor row only."""
