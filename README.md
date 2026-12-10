@@ -397,7 +397,23 @@ tmux new-window -d -n attention 'watch -c -n 1800 ephor attention'
    never reset — an abandoned attempt may hold commits that were never
    pushed. `EPHOR_ENV_LINKS=applications/api/.env,applications/ui/.env`
    covers a monorepo that keeps its env files next to the apps that read
-   them. `ephor resume <sid>` reopens a finished session in place.
+   them. A repo that needs more than that to be runnable (installing
+   dependencies, generating files) can name its own provisioning command in
+   `~/.config/ephor/setup.toml`:
+
+   ```toml
+   [setup]
+   nexus = "npm run worktree:init"   # checkout directory name, or absolute path
+   ```
+
+   It runs in the new worktree before the window opens, with
+   `EPHOR_WORKTREE`, `EPHOR_REPO_ROOT`, `EPHOR_TICKET` and `EPHOR_BRANCH`
+   exported and stdin closed. It must be safe to run twice: a failure fails
+   the start (the worktree stays), and the next `ephor start` for that
+   worktree runs it again until it succeeds. The file must be yours and not
+   group/world-writable, and no repo can name a command for itself. Flow
+   launches run it too, so a slow command holds up that tick. `--no-setup`
+   skips it. `ephor resume <sid>` reopens a finished session in place.
    `--mcp-config ~/.claude/mcp-profiles/autonomous.json` (claude only)
    starts the agent with that MCP profile and nothing else
    (`--strict-mcp-config`, and `ENABLE_CLAUDEAI_MCP_SERVERS=false` to keep

@@ -121,6 +121,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Open the window on a plain shell instead of launching the agent",
     )
     start_p.add_argument(
+        "--no-setup",
+        action="store_true",
+        help="Skip the repo's setup command from setup.toml (worktree may not be runnable)",
+    )
+    start_p.add_argument(
         "--mcp-config",
         default="",
         metavar="PATH",
@@ -380,6 +385,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             mcp_config=args.mcp_config,
             settings=args.settings,
             sandbox=bool(args.sandbox),
+            run_setup=not args.no_setup,
         )
     if args.command == "resume":
         return _cmd_resume(args.sid, mcp_config=args.mcp_config, settings=args.settings)
@@ -1204,6 +1210,7 @@ def _cmd_start(
     branch: str = "",
     window_name: str = "",
     launch_agent: bool = True,
+    run_setup: bool = True,
     dry_run: bool,
     mcp_config: str = "",
     settings: list[str] | None = None,
@@ -1277,6 +1284,7 @@ def _cmd_start(
         prompt=prompt,
         window_name=window_name,
         launch_agent=launch_agent,
+        run_setup=run_setup,
         dry_run=dry_run,
         mcp_config=mcp_config,
         settings=settings,

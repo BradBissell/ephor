@@ -34,7 +34,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from ephor import eventlog, gitinfo, work_items
+from ephor import eventlog, gitinfo, setup_hook, work_items
 from ephor.providers import get_provider
 
 _TIMEOUT_SEC = 20.0
@@ -639,6 +639,7 @@ def start(
     flow: str = "",
     settings: Sequence[str] = (),
     branch: str = "",
+    run_setup: bool = True,
 ) -> StartResult:
     """Create the worktree, open the window, launch the agent, record the work.
 
@@ -655,7 +656,9 @@ def start(
     :func:`agent_invocation`'s; a settings file that cannot be used fails the
     start before any worktree is made. ``branch`` names the new branch
     explicitly instead of ``<TICKET>[-slug]``; an invalid name fails the start
-    before any worktree is made.
+    before any worktree is made. ``run_setup=False`` skips the repo's
+    :mod:`ephor.setup_hook` command (``setup.toml``); a failing setup command
+    fails the start with the worktree left in place, and runs again next time.
     """
     ticket = normalize_ticket(ticket_raw)
     if ticket is None:
@@ -686,9 +689,11 @@ def start(
     if dry_run:
         planned = worktree_path(root, ticket)
         what = agent.binary if launch_agent else "a shell"
+        setup_cmd, _ = setup_hook.command_for(root) if run_setup else ("", "")
+        setup_note = f", run `{setup_cmd}`" if setup_cmd else ""
         return StartResult(
             True,
-            f"would create {planned} on {planned_branch} and run {what}",
+            f"would create {planned} on {planned_branch}{setup_note} and run {what}",
             worktree=str(planned),
             branch=planned_branch,
         )
@@ -696,6 +701,14 @@ def start(
     target, message = ensure_worktree(root, ticket, title=title, base=base, branch=branch)
     if target is None:
         return StartResult(False, message)
+    # Setup first: a repo's own provisioning may copy env files itself, and
+    # link_env_files leaves any destination that already exists alone.
+    if run_setup:
+        setup = setup_hook.run(root, target, ticket=ticket, branch=branch or planned_branch)
+        if not setup.ok:
+            return StartResult(False, setup.message, worktree=str(target))
+        if setup.ran:
+            message = f"{message}; {setup.message}"
     link_env_files(root, target)
 
     flow_run = (extra_env or {}).get("EPHOR_FLOW_RUN", "")
