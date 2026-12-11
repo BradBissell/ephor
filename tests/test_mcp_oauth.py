@@ -174,9 +174,13 @@ def test_an_unconfigured_server_never_makes_a_request(monkeypatch) -> None:
 
 def test_the_redirect_listener_accepts_only_the_matching_state() -> None:
     def hit(path: str) -> None:
-        time.sleep(0.2)
-        with contextlib.suppress(OSError):
-            urllib.request.urlopen(f"http://127.0.0.1:48123{path}", timeout=5).read()
+        # Retry until the listener is up: a fixed sleep loses the race on a
+        # loaded CI runner.
+        for _ in range(100):
+            with contextlib.suppress(OSError):
+                urllib.request.urlopen(f"http://127.0.0.1:48123{path}", timeout=5).read()
+                return
+            time.sleep(0.1)
 
     threading.Thread(target=hit, args=("/callback?code=abc&state=right",), daemon=True).start()
     assert mcp_oauth._wait_for_code(48123, "right", 5) == "abc"
