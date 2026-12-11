@@ -269,7 +269,9 @@ class Lanes:
         if age is not None:
             limit = self.stale_limit()
             if result is not None:
-                limit = min(limit, _STALE_INTERVALS * SNAPSHOT_REFRESH_INTERVAL)
+                config = self._data.config
+                gap = config.board.min_tick_gap(SNAPSHOT_REFRESH_INTERVAL) if config else 0.0
+                limit = min(limit, _STALE_INTERVALS * max(SNAPSHOT_REFRESH_INTERVAL, gap))
             if age > limit:
                 problems.append(f"snapshot {_age_words(age)} old")
         return " · ".join(problems)

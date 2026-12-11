@@ -1061,3 +1061,35 @@ async def test_n_on_a_session_row_uses_the_start_prompt_and_needs_two_presses(
         await app.workers.wait_for_complete()
     assert started == []
     assert opened == [("DR-1", "/next-step DR-1")]
+
+
+def test_a_linear_board_is_not_called_stale_between_its_ten_minute_reads() -> None:
+    from ephor.flows.snapshot import RefreshResult, RefreshStatus
+
+    now = datetime.now(UTC)
+    config = board.parse(
+        {
+            "board": {"tracker": "linear"},
+            "mcp": {"url": "https://mcp.example.com/mcp"},
+        }
+    )
+    ok = RefreshResult(RefreshStatus.OK, snapshot=Snapshot(taken_at=now.isoformat()))
+
+    def lanes_with_age(minutes: int) -> Lanes:
+        taken = (now - timedelta(minutes=minutes)).isoformat()
+        return Lanes(LaneData(config=config, snapshot=Snapshot(taken_at=taken), result=ok))
+
+    # Under the old fixed limit (two minutes) a snapshot 8 minutes old nagged.
+    assert lanes_with_age(8).health(now) == ""
+    assert lanes_with_age(15).health(now) == ""
+    # Missing two whole reads (20 minutes) is worth saying.
+    assert "snapshot" in lanes_with_age(25).health(now)
+    jira = board.parse({"board": {"projects": ["DR"]}})
+    old_jira = Lanes(
+        LaneData(
+            config=jira,
+            snapshot=Snapshot(taken_at=(now - timedelta(minutes=8)).isoformat()),
+            result=ok,
+        )
+    )
+    assert "snapshot" in old_jira.health(now)  # Jira's behaviour is unchanged

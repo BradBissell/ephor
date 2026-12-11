@@ -198,7 +198,7 @@ def test_doctor_tools_macos_does_not_require_flock() -> None:
 
     rows = _doctor_tool_checks(
         macos=True,
-        which=_which_from({"bash", "jq", "perl", "ps", "lsof", "osascript"}),
+        which=_which_from({"bash", "jq", "perl", "ps", "lsof", "osascript", "alerter"}),
         hook_path=["/usr/bin", "/opt/homebrew/bin"],
     )
     levels = _levels(rows)

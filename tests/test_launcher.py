@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -884,8 +885,9 @@ def test_open_window_does_not_run_a_command_hidden_in_the_directory_name(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """End to end against a private tmux server: the directory is entered, not run."""
-    sock_dir = tmp_path / "sock"
-    sock_dir.mkdir(mode=0o700)
+    # A unix socket path is limited to ~104 bytes; pytest's macOS tmp_path is
+    # longer than that, so the private tmux server gets a short directory.
+    sock_dir = Path(tempfile.mkdtemp(prefix="eph", dir="/tmp"))
     monkeypatch.setenv("TMUX_TMPDIR", str(sock_dir))
     monkeypatch.delenv("TMUX", raising=False)
     monkeypatch.delenv("TMUX_PANE", raising=False)
@@ -910,10 +912,13 @@ def test_open_window_does_not_run_a_command_hidden_in_the_directory_name(
             text=True,
             check=True,
         ).stdout.rstrip("\n")
-        assert info == f"{hostile}\t{payload}"
+        # Newer tmux backslash-escapes "$" in format output; the point is that
+        # the directory is entered and the payload never runs.
+        assert info.replace("\\$", "$") == f"{hostile}\t{payload}"
         assert not marker.exists()
     finally:
         subprocess.run([*tmux, "kill-server"], check=False, capture_output=True)
+        shutil.rmtree(sock_dir, ignore_errors=True)
 
 
 # --- secrets stay out of agents ------------------------------------------------

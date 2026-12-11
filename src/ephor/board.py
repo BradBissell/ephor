@@ -72,6 +72,14 @@ OTHER_LANE = "Other"
 UNTICKETED_LANE = "Unticketed"
 
 DEFAULT_DONE_DAYS = 7
+# How often the board is read from its tracker. Jira keeps the tick's own
+# coalescing window (flows.tick.COALESCE_SEC); a Linear board goes through an
+# MCP server, so it asks far less often. ``[board] refresh`` overrides either,
+# but not below MIN_REFRESH_SEC: a tick closer than that is a polling loop.
+LINEAR_REFRESH_SEC = 600.0
+MIN_REFRESH_SEC = 30.0
+# flows.tick.COALESCE_SEC, which board.py cannot import (tick imports board).
+_DEFAULT_TICK_GAP_SEC = 45.0
 DEFAULT_JQL = "assignee = currentUser() AND (statusCategory != Done OR updated >= -7d)"
 DEFAULT_COLUMNS: tuple[str, ...] = ("To Do", "In Progress", "Done")
 
@@ -156,12 +164,25 @@ class BoardSettings:
     # a finished ticket stays on the board. Jira boards use projects and jql.
     teams: tuple[str, ...] = ()
     done_days: int = DEFAULT_DONE_DAYS
+    # Seconds between reads of the tracker; 0 means "the tracker's default".
+    refresh: float = 0.0
     columns: tuple[Column, ...] = tuple(Column(n, (n.lower(),)) for n in DEFAULT_COLUMNS)
     # The opening prompt of a session started from a ticket row (``N``).
     # "" keeps the old behaviour: ``ephor start``'s fresh worktree and a bare
     # agent. A column's own start_prompt wins for its tickets. ``ephor
     # start`` never reads it: scripts call it and pass their own --prompt.
     start_prompt: str = ""
+
+    def min_tick_gap(self, default: float) -> float:
+        """Seconds that must pass between two reads of the tracker.
+
+        ``[board] refresh`` when set; otherwise ten minutes for a Linear
+        board and ``default`` (the tick's coalescing window) for Jira. An
+        explicit refresh from the dashboard (``r``, ``--force``) ignores it.
+        """
+        if self.refresh:
+            return self.refresh
+        return LINEAR_REFRESH_SEC if self.tracker == "linear" else default
 
     def search_query(self) -> str:
         """The board's search, in the language of its tracker."""
@@ -630,6 +651,13 @@ def parse(data: Mapping[str, Any], *, path: Path | None = None) -> BoardConfig:
     warnings = status_warnings(board, rules) if not board_errors else []
     warnings.extend(mcp_warnings(flows, rules))
     warnings.extend(settings_warnings(flows, rules))
+    gap = board.min_tick_gap(_DEFAULT_TICK_GAP_SEC)
+    if gap >= flows.max_event_age:
+        warnings.append(
+            f"[board] the board is read every {gap:g}s but [flows] max_event_age is "
+            f"{flows.max_event_age:g}s: every tick would count as 'after a gap' "
+            "and wait for confirmation"
+        )
 
     return BoardConfig(
         path=path or board_path(),
@@ -688,6 +716,7 @@ def _parse_board(raw: object, errors: list[str]) -> BoardSettings:
             "tracker",
             "teams",
             "done_days",
+            "refresh",
         }:
             errors.append(f"[board]: unknown key {key!r}")
 
@@ -734,7 +763,12 @@ def _parse_board(raw: object, errors: list[str]) -> BoardSettings:
     columns = _parse_columns(raw.get("columns", list(DEFAULT_COLUMNS)), errors)
     start_prompt = _parse_start_prompt(raw, "[board]", errors)
     return BoardSettings(
-        projects=projects, jql=jql, tracker=tracker_name, columns=columns, start_prompt=start_prompt
+        projects=projects,
+        jql=jql,
+        tracker=tracker_name,
+        columns=columns,
+        start_prompt=start_prompt,
+        refresh=_parse_refresh(raw, errors),
     )
 
 
@@ -763,6 +797,7 @@ def _parse_board_other(
         done_days=days,
         columns=columns,
         start_prompt=start_prompt,
+        refresh=_parse_refresh(raw, errors),
     )
 
 
@@ -799,6 +834,22 @@ def _parse_mcp(raw: object, errors: list[str]) -> McpSettings:
         else:
             errors.append("[mcp] scopes must be a list of strings")
     return McpSettings(**values)
+
+
+def _parse_refresh(raw: Mapping[str, Any], errors: list[str]) -> float:
+    """``[board] refresh`` ("10m", "90s", a number of seconds) as seconds; 0 when absent or bad."""
+    if "refresh" not in raw:
+        return 0.0
+    seconds = parse_duration(raw["refresh"])
+    if seconds is None:
+        errors.append('[board] refresh must be a duration such as "10m", "90s" or "1h"')
+        return 0.0
+    if seconds < MIN_REFRESH_SEC:
+        errors.append(
+            f"[board] refresh must be at least {MIN_REFRESH_SEC:g}s (it is how often the tracker is asked)"
+        )
+        return 0.0
+    return seconds
 
 
 def _parse_start_prompt(entry: Mapping[str, Any], where: str, errors: list[str]) -> str:

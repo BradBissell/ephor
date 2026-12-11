@@ -110,6 +110,7 @@ are:
 |---|---|---|
 | `projects` | `$EPHOR_TICKET_PROJECTS` | Jira project keys. The search is always scoped to them (`project in (...) AND (<jql>)`), so the board can never become a search of the whole site. |
 | `jql` | `assignee = currentUser() AND (statusCategory != Done OR updated >= -7d)` | Which tickets are on the board. A trailing `ORDER BY` is allowed. |
+| `refresh` | Jira: the tick window (45s). Linear: `10m` | The least time between two reads of the tracker, e.g. `"10m"`, `"90s"`, `"1h"` (at least `30s`). Ticks that come sooner are skipped and ask nothing; `r` in the dashboard and `ephor flows tick --force` read anyway. A `refresh` of `[flows] max_event_age` or more makes every tick count as "after a gap", which `ephor flows check` warns about. |
 | `columns` | `["To Do", "In Progress", "Done"]` | The lanes, in order. Each entry is a status name, or a table such as `{ name = "Review", statuses = ["Peer Review", "QA"] }` to gather several statuses. Status names match case-insensitively. A status no column claims goes by its Jira status category: done → the last column, to-do → the first, anything else → an `Other` lane. |
 
 A column table also takes three optional limits. They change how the lane is
@@ -306,6 +307,7 @@ and "done" behave the same way. Columns match Linear's status *names*.
   `on_enter`, `on_exit`, `from` and `on_pr` work as before.
 - "How long in this status" is an estimate from the ticket's start, finish or
   last-update time, because Linear does not say when a status began.
+- The board is read at most every **10 minutes** (`[board] refresh`), because each read is several calls to the MCP server. The dashboard still ticks every minute; the extra ticks are skipped before anything is asked. Press `r` to read now.
 - If the server cannot be reached, or sends something unexpected, the tick
   treats the board as unknown and changes nothing, exactly as with Jira. The
   failure is shown in `ephor flows check`, with `ephor mcp login` as the fix
