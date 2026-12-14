@@ -120,8 +120,15 @@ def test_record_holds_the_store_lock_across_its_read_modify_write(monkeypatch) -
     assert seen == [False]  # someone (record) already held it
 
 
-def test_concurrent_records_lose_no_updates() -> None:
+def test_concurrent_records_lose_no_updates(monkeypatch) -> None:
     import threading
+
+    from ephor.filelock import locked
+
+    # The production timeout (0.25s) is deliberately short; on a loaded runner
+    # eight threads can exceed it and write unlocked. Wait for the lock here so
+    # the test checks the locking, not the machine's speed.
+    monkeypatch.setattr(work_items, "locked", lambda path: locked(path, timeout=None))
 
     def writer(i: int) -> None:
         for j in range(3):

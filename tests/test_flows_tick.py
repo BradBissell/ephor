@@ -2953,3 +2953,26 @@ def test_explain_says_adopting_and_not_on_board(world: World) -> None:
     assert _explain(world, config, "DR-99")["notify"].gate == "not on board"
     found, problem = flows_tick.explain(config, "DR-1", "nope", deps=world.deps(), now=T0)
     assert found == [] and "no flow named" in problem
+
+
+class _Snap:
+    """Just enough of a Snapshot for _coalesce: how old it is and when it was taken."""
+
+    def __init__(self, now: datetime, age: float) -> None:
+        self.taken = now - timedelta(seconds=age)
+        self._age = age
+
+    def age_sec(self, _now: datetime | None = None) -> float:
+        return self._age
+
+
+def test_the_tick_gap_is_the_boards_not_a_fixed_45_seconds() -> None:
+    now = datetime.now(UTC)
+    # A Jira board: 45s. A snapshot 5 minutes old is plenty old.
+    assert flows_tick._coalesce(_Snap(now, 300), now, 45.0) == ""
+    # A Linear board's ten minutes: the same 5-minute-old snapshot is still fresh...
+    skipped = flows_tick._coalesce(_Snap(now, 300), now, 600.0)
+    assert skipped.startswith("skipped") and "600s" in skipped
+    # ...and an 11-minute-old one is not.
+    assert flows_tick._coalesce(_Snap(now, 660), now, 600.0) == ""
+    assert flows_tick._coalesce(None, now, 600.0) == ""

@@ -11,6 +11,9 @@ tracker = "linear"
 teams = ["Platform"]
 # How many days a finished ticket stays on the board.
 done_days = 7
+# The least time between two reads of Linear (default 10m; minimum 30s). The
+# dashboard `r` key and `ephor flows tick --force` read immediately.
+refresh = "10m"
 # Columns match Linear status names, exactly as Jira's do.
 columns = [
   "Todo",

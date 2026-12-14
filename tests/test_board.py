@@ -936,3 +936,25 @@ def test_loading_the_board_selects_its_tracker(tmp_path) -> None:
     tracker.reset()
     monkey_path.unlink()
     assert tracker.active().name == "jira"
+
+
+def test_refresh_defaults_are_per_tracker_and_overridable() -> None:
+    jira = board.parse({"board": {"projects": ["DR"]}})
+    assert jira.board.min_tick_gap(45.0) == 45.0  # Jira keeps the tick's own window
+    assert board.parse(LINEAR).board.min_tick_gap(45.0) == 600.0  # ten minutes for Linear
+    custom = board.parse({**LINEAR, "board": {**LINEAR["board"], "refresh": "20m"}})
+    assert not custom.errors and custom.board.min_tick_gap(45.0) == 1200.0
+    jira_custom = board.parse({"board": {"projects": ["DR"], "refresh": 120}})
+    assert not jira_custom.errors and jira_custom.board.min_tick_gap(45.0) == 120.0
+
+
+@pytest.mark.parametrize("value", ["10s", 5, "soon", True, 0, -60])
+def test_refresh_must_be_a_sane_duration(value) -> None:
+    bad = board.parse({**LINEAR, "board": {**LINEAR["board"], "refresh": value}})
+    assert any("[board] refresh" in e for e in bad.errors), bad.errors
+
+
+def test_a_refresh_longer_than_max_event_age_is_warned_about() -> None:
+    config = board.parse({**LINEAR, "board": {**LINEAR["board"], "refresh": "2h"}})
+    assert any("max_event_age" in w for w in config.warnings)
+    assert not any("max_event_age" in w for w in board.parse(LINEAR).warnings)

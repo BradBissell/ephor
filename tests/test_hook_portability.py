@@ -208,7 +208,12 @@ def test_stop_reply_capture_without_flock_or_gnu_stat(
             break
         time.sleep(0.2)
     assert reply == "Done. All green."
+    # The reply is stored before the start record is appended; wait for it.
     log = Path(env["EPHOR_SPEECH_LOG"])
+    for _ in range(40):
+        if log.exists() and log.read_text().strip():
+            break
+        time.sleep(0.2)
     starts = [json.loads(line) for line in log.read_text().splitlines()]
     assert any(r.get("event") == "start" for r in starts)
 
